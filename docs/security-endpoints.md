@@ -1,5 +1,7 @@
 # Security endpoint inventory
 
+The [18 November contextual Security Center guide](contextual-security-center.md) lists the new incident/account-security endpoints and current enforcement behavior. The inventory below predates that additive update.
+
 Updated 29 October 2026. Static declarations plus child router mounts; source references are authoritative for dynamic routes. Global public-IP protection, request bounds, trusted-origin/CSRF checks and response headers apply at the server boundary. Authentication reloads memberships and installs account/session/resource controls. No subscription paywall is introduced: this release intentionally remains free.
 
 | Method | Endpoint | Access / sensitivity | Resource and extraction risk | Source |

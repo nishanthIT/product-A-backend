@@ -1,5 +1,7 @@
 # Security rollout and operations
 
+**18 November 2026 update:** The contextual Security Center replaces the volume-based detection, quota enforcement and event-retention behavior described in this historical report. Use [the current implementation and deployment guide](contextual-security-center.md) for this release, including the targeted migration needed for `42P01` startup failures. Existing credential, authentication and audit-key guidance below remains historical context.
+
 Verified locally on 29 October 2026. These are deployment instructions, not a record of a production deployment. The source audit, findings and remaining risks are in [the workspace report](../../security.md); machine-readable results are in [verification.json](evidence/security/verification.json).
 
 ## Release prerequisites

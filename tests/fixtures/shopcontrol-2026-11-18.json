@@ -1,0 +1,141 @@
+{
+  "united": {
+    "ok": true,
+    "results": [
+      {
+        "supplier": "united",
+        "name": "Yellow Tail Cabernet Sauvignon 13.5%",
+        "brand": "Yellow Tail",
+        "category": null,
+        "barcode": "9322214007806",
+        "sku": "2745869",
+        "pack": "75cl x 6 CASE",
+        "units_per_case": 6,
+        "rsp_pence": 949,
+        "cost_pence": 3199,
+        "unit_cost_pence": 533,
+        "por": "32.6%",
+        "stock": null,
+        "promo": null,
+        "was_pence": null,
+        "location": null,
+        "product_url": null,
+        "image": null
+      }
+    ],
+    "count": 1,
+    "supplier": "united"
+  },
+  "dhamecha": {
+    "ok": true,
+    "results": [
+      {
+        "supplier": "dhamecha",
+        "name": "YELLOW TAIL CABERNET SAUVIGNON",
+        "brand": null,
+        "category": "Wines",
+        "barcode": "9322214007806",
+        "sku": "660468",
+        "pack": "1x75cl",
+        "units_per_case": 1,
+        "rsp_pence": null,
+        "cost_pence": 679,
+        "price2_pence": 3299,
+        "price3_pence": null,
+        "unit_cost_pence": 679,
+        "por": null,
+        "stock": "276 in stock",
+        "promo": null,
+        "was_pence": 679,
+        "location": "Aisle 03 Left Bay 22",
+        "product_url": null,
+        "image": null
+      }
+    ],
+    "count": 1,
+    "depot": "2",
+    "supplier": "dhamecha"
+  },
+  "bestway": {
+    "ok": true,
+    "results": [
+      {
+        "supplier": "bestway",
+        "name": "Yellow Tail Cabernet Sauvignon",
+        "brand": "Yellow Tail",
+        "category": null,
+        "barcode": "9322214007806",
+        "sku": "27812",
+        "pack": "75Cl x 6",
+        "units_per_case": 6,
+        "rsp_pence": 949,
+        "cost_pence": 3449,
+        "unit_cost_pence": 575,
+        "por": "27.31",
+        "stock": null,
+        "promo": null,
+        "was_pence": null,
+        "location": null,
+        "product_url": null,
+        "image": null
+      }
+    ],
+    "count": 1,
+    "supplier": "bestway"
+  },
+  "booker": {
+    "ok": true,
+    "results": [
+      {
+        "supplier": "booker",
+        "name": "Yellow Tail Cabernet Sauvignon Red Wine 750ml",
+        "brand": null,
+        "category": null,
+        "barcode": "9322214007806",
+        "sku": "149968",
+        "pack": "6",
+        "units_per_case": 1,
+        "rsp_pence": 970,
+        "cost_pence": 3395,
+        "unit_cost_pence": 3395,
+        "por": "-320%",
+        "stock": null,
+        "promo": "Save \u00a34.80 - ends 1st Dec",
+        "was_pence": 3875,
+        "location": null,
+        "product_url": null,
+        "image": null
+      }
+    ],
+    "count": 1,
+    "supplier": "booker"
+  },
+  "parfetts": {
+    "ok": true,
+    "results": [
+      {
+        "supplier": "parfetts",
+        "name": "YELLOW TAIL CABERNET SAUVIGNON",
+        "brand": null,
+        "category": "AUSTRALIA",
+        "barcode": "9322214007806",
+        "sku": "111346",
+        "pack": "75CL x 6 CASE",
+        "units_per_case": 6,
+        "rsp_pence": 899,
+        "cost_pence": 3299,
+        "unit_cost_pence": 550,
+        "por": "\u2014",
+        "stock": "In stock",
+        "promo": "PF162026",
+        "was_pence": 3499,
+        "location": null,
+        "product_url": null,
+        "image": null
+      }
+    ],
+    "count": 1,
+    "depot": "2",
+    "supplier": "parfetts"
+  }
+}

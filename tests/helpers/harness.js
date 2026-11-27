@@ -126,7 +126,10 @@ export async function startApp() {
     next();
   });
   app.use('/api', publicApiProtection);
+  app.use('/api/security', (await import('../../src/routes/securityAccountRoutes.js')).default);
   app.use((await import('../../src/routes/publicResources.js')).default);
+  app.use('/api/lists/sync', (await import('../../src/routes/listSyncRoutes.js')).default);
+  app.use('/api/catalog', (await import('../../src/routes/catalogRoutes.js')).default);
   app.use('/api', authRoutes.default);
   app.use('/api/chat', chatRoutes.default);
   app.use('/api/promotions', (await import('../../src/routes/promotions.js')).default);
@@ -191,6 +194,7 @@ export async function startApp() {
   };
 
   return {
+    io,
     origin,
     request,
     connectSocket,

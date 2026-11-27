@@ -1,0 +1,29 @@
+{
+  "mobile": [
+    "\u2139 tests 270",
+    "\u2139 pass 270",
+    "\u2139 fail 0"
+  ],
+  "backend": [
+    "\u2139 tests 18",
+    "\u2139 pass 18",
+    "\u2139 fail 0"
+  ],
+  "backendUnit": [
+    "\u2139 tests 11",
+    "\u2139 pass 11",
+    "\u2139 fail 0"
+  ],
+  "typescriptPassed": true,
+  "targetedLintPassed": true,
+  "platformExports": {
+    "iOS": true,
+    "Android": true,
+    "Web": true
+  },
+  "developmentHealth": {
+    "success": true,
+    "status": "healthy"
+  },
+  "physicalDeviceResult": "awaiting user confirmation after Expo reload"
+}

@@ -1,0 +1,21 @@
+{
+  "ready": true,
+  "mode": "read-only",
+  "missing": {
+    "tables": [],
+    "indexes": [],
+    "functions": [],
+    "triggers": []
+  },
+  "seed": {
+    "initialized": true,
+    "unversionedProducts": 0,
+    "untrackedProducts": 0
+  },
+  "requiredMigrations": [
+    "20261113100000_product_barcode_lookup_index",
+    "20261122120000_local_first_catalog",
+    "20261122120000_local_list_sync"
+  ],
+  "nextStep": "Verify authenticated product lookup and identity sync on the deployed backend."
+}

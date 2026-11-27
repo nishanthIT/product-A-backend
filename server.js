@@ -1,7 +1,11 @@
 import { trustedProxySetting, corsConfiguration, csrfProtection, securityHeaders, requestConstraints, safeErrorHandler } from './src/middleware/httpSecurity.js';
 import { securityResponseObserver, publicApiProtection } from './src/middleware/securityProtection.js';
 import securityAdminRoutes from './src/routes/securityAdminRoutes.js';
-import { pruneSecurityEvents, securityAuditKey } from './src/services/securityProtection.js';
+import { securityAuditKey } from './src/services/securityProtection.js';
+import { startSecurityAnalysisWorker } from './src/services/securityAnalysisWorker.js';
+import { startSecurityRetention } from './src/services/securityRetention.js';
+import { startSupplierScrapingSupervisor } from './src/services/supplierScraping/supervisor.js';
+import securityAccountRoutes from './src/routes/securityAccountRoutes.js';
 import 'dotenv/config';
 import { verifyServiceSchema } from './src/services/serviceReadiness.js';
 import { ensureGlobalChat } from './src/services/globalChat.js';
@@ -24,6 +28,8 @@ import priceReportsRoutes from "./src/routes/priceReports.js";
 import promotionsRoutes from "./src/routes/promotions.js";
 import adminRoutes from "./src/routes/adminRoutes.js";
 import listRoutes from "./src/routes/listRoutes.js";
+import listSyncRoutes from './src/routes/listSyncRoutes.js';
+import catalogRoutes from './src/routes/catalogRoutes.js';
 import advertisementsRoutes from "./src/routes/advertisements.js";
 import newsRoutes from "./src/routes/news.js";
 import categoryRoutes from "./src/routes/categoryRoutes.js";
@@ -116,9 +122,12 @@ app.use((req, res, next) => {
 });
 
 app.use('/api', publicApiProtection);
+app.use('/api/security', securityAccountRoutes);
 app.use('/api/chat-safety', chatSafetyRoutes);
 app.use(publicResources);
 app.use("/api/account-deletion", accountDeletionRoutes);
+app.use('/api/catalog', catalogRoutes);
+app.use('/api/lists/sync', listSyncRoutes);
 app.use("/api", authRoutes);
 app.use("/api/chat", chatRoutes);
 app.use("/api/price-reports", priceReportsRoutes);
@@ -158,10 +167,8 @@ app.use(safeErrorHandler);
 
 let stopModerationWorker;
 let stopChatRetentionWorker;
-const securityRetentionTimer = setInterval(() => {
-  pruneSecurityEvents().catch(error => console.error('Security retention failed', serviceError(error)));
-}, 3600000);
-securityRetentionTimer.unref();
+let stopSecurityWorker, stopSecurityRetention;
+let stopSupplierScrapingWorker;
 // Bound slow uploads/headers; upstream and database timeouts remain deployment controls.
 server.requestTimeout = 60000;
 server.headersTimeout = 15000;
@@ -172,6 +179,9 @@ server.listen(PORT, process.env.HOST || '0.0.0.0', () => {
   
   stopModerationWorker = startModerationWorker(io);
   stopChatRetentionWorker = startChatRetentionWorker(io);
+  stopSecurityWorker = startSecurityAnalysisWorker();
+  stopSecurityRetention = startSecurityRetention();
+  stopSupplierScrapingWorker = startSupplierScrapingSupervisor();
   // Start expiry notification service
   expiryNotificationService.start();
   console.log('✅ Expiry notification service started');
@@ -182,12 +192,17 @@ expiryNotificationService.setRealtimeContext(io);
 
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
   const force = setTimeout(() => process.exit(0), 30000); force.unref();
-  clearInterval(securityRetentionTimer);
+  // Signal the supplier process immediately so it can save active checkpoints
+  // while the API drains its other services.
+  const supplierStopped = stopSupplierScrapingWorker?.();
+  await stopSecurityWorker?.();
+  await stopSecurityRetention?.();
   stopModerationWorker?.();
   await stopChatRetentionWorker?.();
   await drainChatWork();
   await realtimeAdapter.close();
   await redisService.disconnect();
+  await supplierStopped;
   io.close();
   server.close(() => process.exit(0));
 });

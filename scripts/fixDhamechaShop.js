@@ -14,12 +14,14 @@ async function fixDhamechaShop() {
     try {
         // Find the wrong shop (created by import)
         const wrongShop = await prisma.shop.findFirst({
-            where: { name: 'Dhamecha Cash and Carry' }
+            where: { name: 'Dhamecha Cash and Carry', shopType: 'WHOLESALE' }
         });
         
-        // Find the correct shop (existing)
+        // Prefer the current name, with the legacy name retained for older databases.
         const correctShop = await prisma.shop.findFirst({
-            where: { name: 'DAM&CHA CASH & CARRY' }
+            where: { name: 'Dhamecha', shopType: 'WHOLESALE' }
+        }) || await prisma.shop.findFirst({
+            where: { name: 'DAM&CHA CASH & CARRY', shopType: 'WHOLESALE' }
         });
         
         if (!wrongShop) {
@@ -30,14 +32,14 @@ async function fixDhamechaShop() {
         console.log(`Found duplicate shop: ${wrongShop.name} (ID: ${wrongShop.id})`);
         
         if (!correctShop) {
-            console.log('⚠️  "DAM&CHA CASH & CARRY" not found. Renaming duplicate instead...');
+            console.log('⚠️  "Dhamecha" not found. Renaming duplicate instead...');
             
             // Just rename the shop
             await prisma.shop.update({
                 where: { id: wrongShop.id },
-                data: { name: 'DAM&CHA CASH & CARRY' }
+                data: { name: 'Dhamecha' }
             });
-            console.log('✅ Renamed "Dhamecha Cash and Carry" to "DAM&CHA CASH & CARRY"');
+            console.log('✅ Renamed "Dhamecha Cash and Carry" to "Dhamecha"');
             return;
         }
         
@@ -107,7 +109,7 @@ async function fixDhamechaShop() {
         const finalCount = await prisma.productAtShop.count({
             where: { shopId: correctShop.id }
         });
-        console.log(`\n📊 DAM&CHA CASH & CARRY now has: ${finalCount} products`);
+        console.log(`\n📊 Dhamecha now has: ${finalCount} products`);
         
     } catch (error) {
         console.error('Error:', error);

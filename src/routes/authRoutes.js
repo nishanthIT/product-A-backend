@@ -65,6 +65,7 @@ import {
   isAdmin,
   isAuthenticated,
   requireCompanyPermission,
+  requireAnyCompanyPermission,
   requireCompanyStaff,
   requireShopFeature,
 } from "../middleware/authware.js";
@@ -141,11 +142,12 @@ router.get("/image/:barcode",image)
 // Company catalog management: explicit company permissions only (never a shop role).
 const catalogRead = [isAuthenticated, requireCompanyPermission(P.CATALOG_READ)];
 const catalogWrite = [isAuthenticated, requireCompanyPermission(P.CATALOG_WRITE)];
+const newProductsManage = [isAuthenticated, requireCompanyPermission(P.NEW_PRODUCTS_MANAGE)];
 const shopsManage = [isAuthenticated, requireCompanyPermission(P.SHOPS_MANAGE), requireSupplierScope];
 const staffManage = [isAuthenticated, requireCompanyPermission(P.STAFF_MANAGE)];
 
 router.get("/filterProducts", catalogRead, filterProducts); // given in query
-router.get("/productFilters", catalogRead, getProductFilters); // Get available categories and aisles for filter dropdowns
+router.get("/productFilters", isAuthenticated, requireAnyCompanyPermission(P.CATALOG_READ, P.NEW_PRODUCTS_MANAGE), getProductFilters);
 
 /* <!-- Product Routes --> */
 router.post("/addProduct", catalogWrite, addProduct);
@@ -158,8 +160,8 @@ router.delete("/deleteProduct/:id",isAuthenticated,isAdmin, deleteProduct); // A
 router.get("/products/barcode/:barcode",isAuthenticated, getProductByBarcode); // Allow customers to search
 router.get("/products/search",isAuthenticated, searchProducts); // Search products by name
 router.post("/products/quick-add", isAuthenticated, requireShopFeature(SHOP_FEATURES.LISTS), quickAddProductFromScan);
-router.get("/products/pending-submissions", catalogWrite, getPendingSubmittedProducts);
-router.put("/products/pending-submissions/:id/approve", isAuthenticated, isAdmin, approveSubmittedProduct);
+router.get("/products/pending-submissions", newProductsManage, getPendingSubmittedProducts);
+router.put("/products/pending-submissions/:id/approve", newProductsManage, approveSubmittedProduct);
 router.get("/products/:id/pack-options", isAuthenticated, getPackOptions); // Pack size comparison (smart purchase recommendation)
 router.get("/products/:id/price-tiers", isAuthenticated, getProductPriceTiers); // Quantity-based price tiers (lowest-priced shop)
 router.get("/products/:id",isAuthenticated, getProductById); // Allow customers to view products

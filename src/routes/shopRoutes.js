@@ -1,3 +1,4 @@
+import { listDatabase } from '../services/listTransaction.js';
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('routes/shopRoutes.js');
 import supermarketRoutes from './supermarketRoutes.js';
@@ -8,7 +9,7 @@ import { SHOP_FEATURES, hasShopFeatureAccess } from '../services/accessControl.j
 import { resumeInitialSupermarket } from '../services/supermarketProvisioning.js';
 
 const router = express.Router();
-const prisma = new PrismaClient();
+const prisma = listDatabase(new PrismaClient());
 
 // Shared auth: verifies the token and reloads employee memberships each request
 const authenticateToken = isAuthenticated;

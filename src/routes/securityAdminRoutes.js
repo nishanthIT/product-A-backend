@@ -4,7 +4,14 @@ import bcrypt from 'bcryptjs';
 import { isAuthenticated, isAdmin } from '../middleware/authware.js';
 import { readSessionToken } from '../services/sessionSecurity.js';
 import { DatabaseCache } from '../services/databaseCache.js';
-import { disconnectUser } from '../services/realtime.js';
+import { disconnectUser, evictCatalogueSubscriptions } from '../services/realtime.js';
+import { securityWorkerHealth } from '../services/securityAnalysisWorker.js';
+import { securityRetentionStatus } from '../services/securityRetention.js';
+import { maskClientAddress, publicClientAddress } from '../services/clientNetwork.js';
+import {
+  INCIDENT_STATUSES, INCIDENT_ACTIONS, visibleIncidentWhere, getAccountSecurityState,
+  reviewSecurityIncident, unblockSecurityAccount, resetAccountSecurityWarnings, securityCandidateStatus,
+} from '../services/securityIncidents.js';
 import {
   securityDb as db, securityHash, securityBudgets, securityPolicy, securityAdminAudit,
   recordSecurityEvent, validSecuritySubject, SECURITY_SCOPES, SECURITY_CATEGORIES,
@@ -15,7 +22,14 @@ const router = express.Router();
 const cache = new DatabaseCache(db);
 router.use(isAuthenticated, isAdmin);
 router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
-const wrap = fn => async (req, res, next) => { try { await fn(req, res); } catch (error) { next(error); } };
+const wrap = fn => async (req, res, next) => {
+  try { await fn(req, res); }
+  catch (error) {
+    // Security service validation failures are intentional, actionable responses.
+    if ([400, 403, 404, 409].includes(error.status)) return res.status(error.status).json({ error: error.message });
+    next(error);
+  }
+};
 const reasonOK = value => typeof value === 'string' && value.trim().length >= 5 && value.length <= 1000;
 const minutesOK = value => Number.isInteger(value) && value >= 1 && value <= 43200;
 const invalid = res => res.status(400).json({ error: 'Invalid security request. Check the target, duration and reason.' });
@@ -29,6 +43,24 @@ const targetExists = async (tx, subject) => {
   const model = accountModel(subject);
   return model ? !!await tx[model].findUnique({ where: { id: Number(subject.split(':')[1]) }, select: { id: true } }) : true;
 };
+const cutoff = () => new Date(Date.now() - 10 * 86400000);
+const publicSubject = value => typeof value === 'string' && value.startsWith('ip:') ? `ip:${maskClientAddress(value.slice(3))}` : value;
+const publicRestriction = row => ({ ...row, subjectKey: publicSubject(row.subjectKey) });
+const publicEvent = row => {
+  if (!row) return row;
+  const { sourceIp, ipHash, sessionHash, ...rest } = row;
+  return { ...rest, subjectKey: publicSubject(row.subjectKey), networkLabel: maskClientAddress(sourceIp) };
+};
+const publicAudit = row => {
+  const { sourceIp, ...rest } = row;
+  const details = row.details && typeof row.details === 'object' ? { ...row.details, ...(row.details.subjectKey && { subjectKey: publicSubject(row.details.subjectKey) }) } : row.details;
+  return { ...rest, details, networkLabel: maskClientAddress(sourceIp) };
+};
+const publicIncident = row => {
+  const item = { ...row, subjectKey: publicSubject(row.subjectKey) };
+  return row.telemetryExpiresAt && +new Date(row.telemetryExpiresAt) <= Date.now()
+    ? { ...item, evidence: {}, signals: [], endpoints: [], requestCount: 0, uniqueRecords: 0, responseBytes: 0, telemetryExpired: true } : item;
+};
 const sessionBinding = req => `${req.user.id}:${securityHash(readSessionToken(req) || '')}`;
 
 router.post('/reauth', wrap(async (req, res) => {
@@ -37,7 +69,7 @@ router.post('/reauth', wrap(async (req, res) => {
   if (typeof req.body.password !== 'string' || req.body.password.length > 200) return invalid(res);
   const admin = await db.admin.findUnique({ where: { id: req.user.id }, select: { password: true } });
   if (!admin || !await bcrypt.compare(req.body.password, admin.password)) {
-    await recordSecurityEvent(req, { category: 'authentication', severity: 'high', rule: 'ADMIN_REAUTH_FAILED', reason: 'Security administrator password confirmation failed', action: 'denied' });
+    await recordSecurityEvent(req, { category: 'authentication', severity: 'medium', rule: 'AUTH_FAILURE', reason: 'Security administrator password confirmation failed', action: 'denied' });
     return res.status(401).json({ error: 'Password confirmation failed.' });
   }
   const reauthToken = crypto.randomBytes(32).toString('hex'), expiresAt = new Date(Date.now() + 600000);
@@ -55,18 +87,106 @@ router.use((req, res, next) => {
 });
 
 router.get('/overview', wrap(async (_req, res) => {
-  const active = { until: { gt: new Date() }, liftedAt: null };
-  const [totalEvents, failedLogins, rateLimitViolations, suspectedScraping, unauthorizedAccess, restrictedAccounts, ipRestrictions, highSeverityEvents, recentEvents, activeRestrictions] = await Promise.all([
-    db.securityEvent.count(), db.securityEvent.count({ where: { category: 'authentication' } }),
-    db.securityEvent.count({ where: { category: 'rate_limit' } }), db.securityEvent.count({ where: { category: 'scraping' } }),
-    db.securityEvent.count({ where: { category: 'authorization' } }),
-    db.securityRestriction.count({ where: { ...active, NOT: { subjectKey: { startsWith: 'ip:' } } } }),
-    db.securityRestriction.count({ where: { ...active, subjectKey: { startsWith: 'ip:' } } }),
-    db.securityEvent.count({ where: { severity: { in: ['high', 'critical'] } } }),
-    db.securityEvent.findMany({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 20 }),
-    db.securityRestriction.findMany({ where: active, orderBy: { until: 'desc' }, take: 50 }),
+  const visible = visibleIncidentWhere(), recent = { createdAt: { gte: cutoff() } }, incidentRecent = { lastSeenAt: { gte: cutoff() } };
+  const [totalEvents, suspiciousIncidents, activeInvestigations, confirmedScraping, blockedAccounts, warningsIssued, falsePositives, authenticationAttempts, automaticActions, recentIncidents, activeRestrictions, pendingCandidates, policy, activity, expiredCandidates, trends] = await Promise.all([
+    db.securityEvent.count({ where: recent }),
+    db.securityIncident.count({ where: { ...incidentRecent, status: { in: ['OPEN', 'INVESTIGATING', 'CONFIRMED'] }, category: { not: 'administrative' } } }),
+    db.securityIncident.count({ where: { status: 'INVESTIGATING' } }),
+    db.securityIncident.count({ where: { ...incidentRecent, category: 'scraping', status: 'CONFIRMED' } }),
+    db.securityAccountState.count({ where: { blockedAt: { not: null } } }),
+    db.securityIncident.count({ where: { warningIssuedAt: { gte: cutoff() } } }),
+    db.securityIncident.count({ where: { ...incidentRecent, status: 'FALSE_POSITIVE' } }),
+    db.securityIncident.count({ where: { ...incidentRecent, category: 'authentication', status: { notIn: ['FALSE_POSITIVE', 'LEGITIMATE'] } } }),
+    db.$queryRaw`SELECT count(*)::int count FROM "SecurityIncident", jsonb_array_elements(decisions) d
+      WHERE "automaticActionCount" > 0 AND d->>'automatic' = 'true' AND (d->>'at')::timestamptz >= NOW() - INTERVAL '10 days'`,
+    db.securityIncident.findMany({ where: visible, orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }], take: 20 }),
+    db.securityRestriction.findMany({ where: { until: { gt: new Date() }, liftedAt: null }, orderBy: { until: 'desc' }, take: 50 }),
+    db.securityCandidate.count({ where: { processedAt: null } }), securityPolicy(),
+    db.$queryRaw`SELECT count(*)::int total, count(*) FILTER (WHERE EXISTS (
+      SELECT 1 FROM "SecurityIncident" i WHERE i."subjectKey" = c.value->>'subjectKey'
+        AND i."lastSeenAt" > NOW() - INTERVAL '24 hours' AND i.status IN ('OPEN','INVESTIGATING','CONFIRMED') AND i.category <> 'administrative'
+    ))::int affected FROM "CacheEntry" c WHERE c.type = 'security-active-account' AND c."expiresAt" > NOW()`,
+    db.securityCandidate.count({ where: { lastError: 'EXPIRED_UNPROCESSED_TELEMETRY' } }),
+    db.$queryRaw`SELECT to_char("firstSeenAt", 'YYYY-MM-DD') AS "day", count(*)::int incidents FROM "SecurityIncident"
+      WHERE "firstSeenAt" >= NOW() - INTERVAL '10 days' AND category <> 'administrative'
+      GROUP BY "day" ORDER BY "day"`,
   ]);
-  res.json({ totalEvents, failedLogins, rateLimitViolations, suspectedScraping, unauthorizedAccess, restrictedAccounts, ipRestrictions, highSeverityEvents, recentEvents, activeRestrictions });
+  const automatedEnforcement = automaticActions[0]?.count || 0;
+  const totalActiveUsers = activity[0]?.total || 0;
+  res.json({ totalEvents, suspiciousIncidents, activeInvestigations, confirmedScraping, blockedAccounts, warningsIssued, falsePositives, authenticationAttempts, automatedEnforcement,
+    totalActiveUsers, normalActivity: Math.max(0, totalActiveUsers - (activity[0]?.affected || 0)), activityWindowHours: 24, trends,
+    suspectedScraping: confirmedScraping, failedLogins: authenticationAttempts, restrictedAccounts: blockedAccounts,
+    recentIncidents: recentIncidents.map(publicIncident), recentEvents: [], activeRestrictions: activeRestrictions.map(publicRestriction),
+    worker: { ...securityCandidateStatus, ...securityWorkerHealth(), retryBufferCandidates: securityWorkerHealth().pendingCandidates, pendingCandidates, expiredCandidates, retention: securityRetentionStatus }, enforcementMode: policy.enforcementMode,
+  });
+}));
+router.get('/incidents', wrap(async (req, res) => {
+  const paging = pageOf(req.query); if (!paging) return invalid(res);
+  const { category, severity, subjectKey, status, q, from, to } = req.query;
+  if ((category && !SECURITY_CATEGORIES.includes(category)) || (severity && !SECURITY_SEVERITIES.includes(severity)) || (subjectKey && !validSecuritySubject(subjectKey)) || (status && !INCIDENT_STATUSES.includes(status)) || (q !== undefined && (typeof q !== 'string' || q.length > 200))) return invalid(res);
+  if ([from, to].some(value => value && (typeof value !== 'string' || !Number.isFinite(Date.parse(value))))) return invalid(res);
+  const fromAt = from ? new Date(from) : null;
+  const toAt = to ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59.999Z` : to) : null;
+  if (fromAt && toAt && +fromAt > +toAt) return invalid(res);
+  const where = { AND: [visibleIncidentWhere(), {
+    ...(category && { category }), ...(severity && { severity }), ...(subjectKey && { subjectKey }), ...(status && { status }),
+    ...((fromAt || toAt) && { lastSeenAt: { ...(fromAt && { gte: fromAt }), ...(toAt && { lte: toAt }) } }),
+    ...(q?.trim() && { OR: ['username', 'subjectKey', 'rule', 'reason', 'accountRole'].map(key => ({ [key]: { contains: q.trim(), mode: 'insensitive' } })) }),
+  }] };
+  const [incidents, total] = await Promise.all([db.securityIncident.findMany({ where, orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }], take: paging.pageSize, skip: paging.skip }), db.securityIncident.count({ where })]);
+  const states = await db.securityAccountState.findMany({ where: { subjectKey: { in: incidents.map(row => row.subjectKey).filter(Boolean) } } });
+  const bySubject = new Map(states.map(row => [row.subjectKey, row]));
+  res.json({ incidents: incidents.map(row => ({ ...publicIncident(row), warningCount: bySubject.get(row.subjectKey)?.warningCount || 0, blocked: !!bySubject.get(row.subjectKey)?.blockedAt })), total, page: paging.page, pageSize: paging.pageSize });
+}));
+router.get('/incidents/:id', wrap(async (req, res) => {
+  const incident = await db.securityIncident.findFirst({ where: { AND: [{ id: req.params.id }, visibleIncidentWhere()] } });
+  if (!incident) return res.sendStatus(404);
+  const [related, account, history, events] = await Promise.all([
+    incident.subjectKey ? db.securityIncident.findMany({ where: { AND: [visibleIncidentWhere(), { subjectKey: incident.subjectKey, id: { not: incident.id } }] }, orderBy: { lastSeenAt: 'desc' }, take: 30 }) : [],
+    getAccountSecurityState(incident.subjectKey),
+    db.securityAdminAudit.findMany({
+      where: {
+        OR: [
+          { details: { path: ['incidentId'], equals: incident.id } },
+          ...(incident.subjectKey ? [{ details: { path: ['subjectKey'], equals: incident.subjectKey } }] : []),
+        ],
+      },
+      orderBy: { sequence: 'desc' },
+      take: 50,
+    }),
+    db.securityEvent.findMany({ where: { id: incident.id, createdAt: { gte: cutoff() } }, take: 1 }),
+  ]);
+  res.json({ incident: publicIncident(incident), related: related.map(publicIncident), account, history: history.map(publicAudit), events: events.map(publicEvent) });
+}));
+router.post('/incidents/:id/actions', wrap(async (req, res) => {
+  if (!INCIDENT_ACTIONS.includes(req.body.action)) return invalid(res);
+  const incident = await reviewSecurityIncident(req, req.params.id, req.body.action, req.body.note);
+  req.io?.to('security_admins').emit('security_event', { id: incident.id, category: incident.category, severity: incident.severity });
+  res.json({ incident: publicIncident(incident), account: await getAccountSecurityState(incident.subjectKey) });
+}));
+const revealIp = wrap(async (req, res) => {
+  if (!reasonOK(req.body.reason)) return invalid(res);
+  const event = await db.securityEvent.findFirst({ where: { id: req.params.id, createdAt: { gte: cutoff() } } });
+  if (!event) return res.status(404).json({ error: 'Network telemetry is unavailable or has expired.' });
+  await db.$transaction(tx => securityAdminAudit(tx, req, 'CLIENT_ADDRESS_VIEWED', req.body.reason, { incidentId: req.params.id }));
+  res.json({ sourceIp: publicClientAddress(event.sourceIp), networkLabel: maskClientAddress(event.sourceIp) });
+});
+router.post('/incidents/:id/reveal-ip', revealIp);
+router.post('/events/:id/reveal-ip', revealIp);
+router.get('/blocked-accounts', wrap(async (req, res) => {
+  const paging = pageOf(req.query); if (!paging) return invalid(res);
+  const { q, subjectKey } = req.query;
+  if ((q !== undefined && (typeof q !== 'string' || q.length > 200)) || (subjectKey && !validSecuritySubject(subjectKey))) return invalid(res);
+  const where = { blockedAt: { not: null }, ...(subjectKey && { subjectKey }), ...(q?.trim() && { OR: ['subjectKey', 'username', 'accountRole', 'blockReason'].map(key => ({ [key]: { contains: q.trim(), mode: 'insensitive' } })) }) };
+  const [accounts, total] = await Promise.all([db.securityAccountState.findMany({ where, orderBy: { blockedAt: 'desc' }, take: paging.pageSize, skip: paging.skip }), db.securityAccountState.count({ where })]);
+  res.json({ accounts, total, page: paging.page, pageSize: paging.pageSize });
+}));
+router.post('/accounts/:subjectKey/unblock', wrap(async (req, res) => {
+  const account = await unblockSecurityAccount(req, req.params.subjectKey, req.body);
+  res.json({ account });
+}));
+router.post('/accounts/:subjectKey/reset-warnings', wrap(async (req, res) => {
+  res.json({ account: await resetAccountSecurityWarnings(req, req.params.subjectKey, req.body.reason) });
 }));
 router.get('/events', wrap(async (req, res) => {
   const paging = pageOf(req.query); if (!paging) return invalid(res);
@@ -75,29 +195,29 @@ router.get('/events', wrap(async (req, res) => {
   if ([from, to].some(value => value && (typeof value !== 'string' || !Number.isFinite(Date.parse(value))))) return invalid(res);
   const where = {
     ...(category && { category }), ...(severity && { severity }), ...(subjectKey && { subjectKey }), ...(status && { status }),
-    ...((from || to) && { createdAt: { ...(from && { gte: new Date(from) }), ...(to && { lte: new Date(to) }) } }),
+    createdAt: { gte: from ? new Date(Math.max(+cutoff(), +new Date(from))) : cutoff(), ...(to && { lte: new Date(to) }) },
     ...(q?.trim() && { OR: ['username','subjectKey','rule','reason','endpoint'].map(key => ({ [key]: { contains: q.trim(), mode: 'insensitive' } })) }),
   };
   const [events, total] = await Promise.all([db.securityEvent.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: paging.pageSize, skip: paging.skip }), db.securityEvent.count({ where })]);
-  res.json({ events, total, page: paging.page, pageSize: paging.pageSize });
+  res.json({ events: events.map(publicEvent), total, page: paging.page, pageSize: paging.pageSize });
 }));
 router.get('/events/:id', wrap(async (req, res) => {
-  const event = await db.securityEvent.findUnique({ where: { id: req.params.id } });
+  const event = await db.securityEvent.findFirst({ where: { id: req.params.id, createdAt: { gte: cutoff() } } });
   if (!event) return res.sendStatus(404);
   const correlate = [...(event.subjectKey ? [{ subjectKey: event.subjectKey }] : []), ...(event.ipHash ? [{ ipHash: event.ipHash }] : []), ...(event.sessionHash ? [{ sessionHash: event.sessionHash }] : [])];
   const [related, restrictions, history] = await Promise.all([
-    correlate.length ? db.securityEvent.findMany({ where: { OR: correlate, id: { not: event.id } }, take: 30, orderBy: { createdAt: 'desc' } }) : [],
+    correlate.length ? db.securityEvent.findMany({ where: { OR: correlate, id: { not: event.id }, createdAt: { gte: cutoff() } }, take: 30, orderBy: { createdAt: 'desc' } }) : [],
     event.subjectKey ? db.securityRestriction.findMany({ where: { subjectKey: event.subjectKey }, take: 10 }) : [],
     db.securityAdminAudit.findMany({ where: { details: { path: ['eventId'], equals: event.id } }, orderBy: { sequence: 'desc' }, take: 50 }),
   ]);
-  res.json({ event, related, restrictions, history });
+  res.json({ event: publicEvent(event), related: related.map(publicEvent), restrictions: restrictions.map(publicRestriction), history: history.map(publicAudit) });
 }));
 for (const [path, delegate, field] of [['restrictions','securityRestriction','restrictions'], ['exceptions','securityException','exceptions'], ['audit','securityAdminAudit','audit']]) router.get(`/${path}`, wrap(async (req, res) => {
   const paging = pageOf(req.query); if (!paging) return invalid(res);
   if (req.query.subjectKey && !validSecuritySubject(req.query.subjectKey)) return invalid(res);
   const where = path === 'audit' ? {} : { ...(req.query.subjectKey && { subjectKey: req.query.subjectKey }), ...(req.query.active === 'true' && { until: { gt: new Date() }, liftedAt: null }) };
   const [rows, total] = await Promise.all([db[delegate].findMany({ where, take: paging.pageSize, skip: paging.skip, orderBy: path === 'audit' ? { sequence: 'desc' } : { until: 'desc' } }), db[delegate].count({ where })]);
-  res.json({ [field]: rows, total, page: paging.page, pageSize: paging.pageSize });
+  res.json({ [field]: path === 'audit' ? rows.map(publicAudit) : rows.map(publicRestriction), total, page: paging.page, pageSize: paging.pageSize });
 }));
 router.get('/audit/integrity', wrap(async (_req, res) => res.json(await verifySecurityAudit())));
 router.get('/policy', wrap(async (_req, res) => res.json({ values: await securityPolicy(), bounds: SECURITY_POLICY_BOUNDS })));
@@ -108,6 +228,7 @@ router.patch('/policy', wrap(async (req, res) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('security-policy', 0))::text`;
     const merged = { ...await securityPolicy(tx), ...values };
     if (merged.distinctProductsPerDay < merged.distinctProductsPerHour) throw Object.assign(new Error('Daily product budget must cover hourly budget'), { status: 400 });
+    if (!(merged.riskObserveThreshold < merged.riskInvestigateThreshold && merged.riskInvestigateThreshold < merged.riskHighThreshold && merged.riskHighThreshold < merged.riskCriticalThreshold)) throw Object.assign(new Error('Risk thresholds must increase from observe through critical.'), { status: 400 });
     await securityAdminAudit(tx, req, 'POLICY_UPDATED', reason, { values });
     return tx.securityPolicy.upsert({ where: { id: 'default' }, create: { id: 'default', values: merged, updatedBy: req.user.id }, update: { values: merged, updatedBy: req.user.id } });
   });
@@ -128,7 +249,8 @@ router.post('/restrictions', wrap(async (req, res) => {
   });
   if (!restriction) return res.sendStatus(404);
   if (scope === 'account' && accountModel(subjectKey)) disconnectUser(subjectKey.split(':')[0], Number(subjectKey.split(':')[1]));
-  res.status(201).json(restriction);
+  if (scope === 'catalogue') await evictCatalogueSubscriptions(subjectKey);
+  res.status(201).json(publicRestriction(restriction));
 }));
 for (const action of ['lift', 'extend']) {
   const handler = wrap(async (req, res) => {
@@ -144,7 +266,9 @@ for (const action of ['lift', 'extend']) {
       return tx.securityRestriction.update({ where: { id: current.id }, data });
     });
     if (saved === 'FORBIDDEN') return res.sendStatus(403);
-    if (!saved) return res.sendStatus(404); res.json(saved);
+    if (!saved) return res.sendStatus(404);
+    if (action === 'extend' && saved.scope === 'catalogue') await evictCatalogueSubscriptions(saved.subjectKey);
+    res.json(publicRestriction(saved));
   });
   if (action === 'lift') router.post('/restrictions/:id/lift', handler);
   else router.patch('/restrictions/:id', handler);
@@ -166,19 +290,19 @@ router.patch('/events/:id', wrap(async (req, res) => {
   const { status, note } = req.body;
   if (!['REVIEWED','RESOLVED'].includes(status) || !reasonOK(note)) return invalid(res);
   const event = await db.$transaction(async tx => {
-    if (!await tx.securityEvent.findUnique({ where: { id: req.params.id }, select: { id: true } })) return null;
+    if (!await tx.securityEvent.findFirst({ where: { id: req.params.id, createdAt: { gte: cutoff() } }, select: { id: true } })) return null;
     await securityAdminAudit(tx, req, `EVENT_${status}`, note, { eventId: req.params.id });
     return tx.securityEvent.update({ where: { id: req.params.id }, data: { status, reviewedBy: req.user.id, reviewedAt: new Date() } });
   });
-  if (!event) return res.sendStatus(404); res.json(event);
+  if (!event) return res.sendStatus(404); res.json(publicEvent(event));
 }));
 router.post('/events/:id/notes', wrap(async (req, res) => {
   if (!reasonOK(req.body.note)) return invalid(res);
   const result = await db.$transaction(async tx => {
-    if (!await tx.securityEvent.findUnique({ where: { id: req.params.id }, select: { id: true } })) return null;
+    if (!await tx.securityEvent.findFirst({ where: { id: req.params.id, createdAt: { gte: cutoff() } }, select: { id: true } })) return null;
     return securityAdminAudit(tx, req, 'INVESTIGATION_NOTE', req.body.note, { eventId: req.params.id });
   });
-  if (!result) return res.sendStatus(404); res.status(201).json(result);
+  if (!result) return res.sendStatus(404); res.status(201).json(publicAudit(result));
 }));
 router.post('/exceptions', wrap(async (req, res) => {
   const { subjectKey, scope, minutes, reason } = req.body;

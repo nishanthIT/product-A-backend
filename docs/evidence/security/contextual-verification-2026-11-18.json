@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-18",
+  "timezone": "Asia/Kolkata",
+  "backend": {
+    "tests": 438,
+    "passed": 437,
+    "failed": 0,
+    "skipped": 1
+  },
+  "finalPostCommitAndReadinessRegression": {
+    "passed": 3,
+    "failed": 0
+  },
+  "migrationAndReadiness": {
+    "passed": 5,
+    "failed": 0
+  },
+  "crossReplicaCatalogueEviction": {
+    "passed": 1,
+    "failed": 0
+  },
+  "admin": {
+    "testsPassed": 12,
+    "targetedTypecheck": "passed",
+    "build": "passed",
+    "fullTypecheck": "28 existing errors in AddProduct, Chat, Shops"
+  },
+  "mobilePreviousVerification": {
+    "testsPassed": 200,
+    "typecheck": "passed"
+  },
+  "configuredDatabase": {
+    "migrationApplied": true,
+    "independentlyConfirmed": true,
+    "allServiceSchemas": "ready",
+    "connectionFix": "Node per-address attempt timeout raised from 250ms to 3000ms; hostname and TLS unchanged"
+  },
+  "interactiveBrowserQA": "unavailable: no enabled browsers",
+  "migrationConnectionAndReadinessRegression": {
+    "passed": 10,
+    "failed": 0
+  }
+}

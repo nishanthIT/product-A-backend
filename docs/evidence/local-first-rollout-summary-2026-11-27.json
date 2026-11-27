@@ -1,0 +1,87 @@
+{
+  "at": "2026-11-27T05:50:44.287817+00:00",
+  "backup": {
+    "privateGitIgnored": true,
+    "bytes": 23747942,
+    "sha256": "8655e00f8fb8a08640672bc6b889f07bf98c7d4c3d05f9ca1b8cf6c969c68a6f",
+    "archiveReadValidationPassed": true
+  },
+  "migration": {
+    "mode": "apply",
+    "committed": true,
+    "migrations": [
+      {
+        "migration": "20261113100000_product_barcode_lookup_index",
+        "checksum": "c154ae1b5d477825b8404d370f146f764534a358aaab87dd749534091832982a",
+        "alreadyApplied": false,
+        "appliedNow": true
+      },
+      {
+        "migration": "20261122120000_local_first_catalog",
+        "checksum": "970fe9633d33b482bf6cc884e336ab1cbb28098711144e0879daaf56b81b3a0d",
+        "alreadyApplied": false,
+        "appliedNow": true
+      },
+      {
+        "migration": "20261122120000_local_list_sync",
+        "checksum": "e346cc757915cc1812252ded2d5d29291559b334c347578eaad253e4c590aa22",
+        "alreadyApplied": false,
+        "appliedNow": true
+      }
+    ]
+  },
+  "readiness": true,
+  "preservedCounts": {
+    "products": {
+      "before": 74349,
+      "after": 74349,
+      "equal": true
+    },
+    "packaging": {
+      "before": 14474,
+      "after": 14474,
+      "equal": true
+    },
+    "supplier_rows": {
+      "before": 27158,
+      "after": 27158,
+      "equal": true
+    },
+    "lists": {
+      "before": 101,
+      "after": 101,
+      "equal": true
+    },
+    "list_items": {
+      "before": 3418,
+      "after": 3418,
+      "equal": true
+    }
+  },
+  "phoneDownload": {
+    "committedCursorObserved": "8250",
+    "complete": false,
+    "method": "successive requests read cursor from committed device SQLite"
+  },
+  "tests": {
+    "mobilePassed": 264,
+    "nativeBindings": [
+      "ios",
+      "android"
+    ],
+    "platformExports": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "typecheck": true
+  },
+  "productionBackend": {
+    "catalogRouteStatus": 404,
+    "codeDeploymentRequired": true
+  },
+  "localHealth": {
+    "httpStatus": 200,
+    "status": "healthy"
+  }
+}

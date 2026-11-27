@@ -1,0 +1,61 @@
+{
+  "ready": false,
+  "mode": "read-only",
+  "missing": {
+    "tables": [
+      "CatalogRevision",
+      "CatalogProductVersion",
+      "ProductUsage",
+      "CatalogProductDeletion",
+      "ListSyncReceipt"
+    ],
+    "indexes": [
+      "Product_caseBarcode_idx",
+      "ListProduct_listId_idx",
+      "ListProduct_productAtShopId_idx",
+      "ProductAtShop_productId_idx",
+      "ProductUsage_lastUsedAt_idx",
+      "ProductUsage_effective_use_idx"
+    ],
+    "functions": [
+      "paymi_catalog_write_gate",
+      "paymi_catalog_touch",
+      "paymi_catalog_product_changed",
+      "paymi_catalog_child_changed",
+      "paymi_catalog_shop_changed",
+      "paymi_catalog_bundle_changed",
+      "paymi_catalog_usage",
+      "paymi_catalog_protection",
+      "paymi_catalog_before_delete"
+    ],
+    "triggers": [
+      "Product.paymi_catalog_write_gate",
+      "ProductAtShop.paymi_catalog_write_gate",
+      "ProductPackaging.paymi_catalog_write_gate",
+      "PriceTier.paymi_catalog_write_gate",
+      "SupplierCurrentPrice.paymi_catalog_write_gate",
+      "BundlePromotionBuyItem.paymi_catalog_write_gate",
+      "BundlePromotionGetItem.paymi_catalog_write_gate",
+      "Shop.paymi_catalog_write_gate",
+      "BundlePromotion.paymi_catalog_write_gate",
+      "ProductAtShop.paymi_catalog_child",
+      "ProductPackaging.paymi_catalog_child",
+      "PriceTier.paymi_catalog_child",
+      "SupplierCurrentPrice.paymi_catalog_child",
+      "BundlePromotionBuyItem.paymi_catalog_child",
+      "BundlePromotionGetItem.paymi_catalog_child",
+      "Product.paymi_catalog_product",
+      "Product.paymi_catalog_delete_protection",
+      "Shop.paymi_catalog_shop",
+      "BundlePromotion.paymi_catalog_bundle",
+      "ListProduct.paymi_catalog_list_usage"
+    ]
+  },
+  "seed": null,
+  "requiredMigrations": [
+    "20261113100000_product_barcode_lookup_index",
+    "20261122120000_local_first_catalog",
+    "20261122120000_local_list_sync"
+  ],
+  "nextStep": "Apply the listed additive migrations through the database release process, then rerun this check. Prisma generate/db push alone is insufficient."
+}

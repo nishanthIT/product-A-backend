@@ -1,6 +1,7 @@
+import { listDatabase } from '../services/listTransaction.js';
 import { PrismaClient } from '@prisma/client';
 import { OUT_OF_STOCK_ID, ensureOutOfStockList, resolveOutOfStockList } from '../services/outOfStock.js';
-const db = new PrismaClient();
+const db = listDatabase(new PrismaClient());
 
 /** Shared by BOTH list routers. Supplier IDs in item payloads are not supermarket IDs. */
 export async function requireListScope(req, res, next) {
@@ -21,7 +22,10 @@ export async function requireListScope(req, res, next) {
       if (!list) return res.status(404).json({ error: 'List not found' });
       // Company lists remain account-scoped. Customer records always require current membership.
       if (req.user.userType === 'ADMIN' && list.adminId === req.user.id) continue;
-      if (!req.user.shopId || list.shopId !== req.user.shopId) return res.status(404).json({ error: 'List not found in the selected supermarket', code: 'SUPERMARKET_ACCESS_REQUIRED' });
+      if (!req.user.shopId || list.shopId !== req.user.shopId) {
+        req.securityAuthorizationDenied = true;
+        return res.status(404).json({ error: 'List not found in the selected supermarket', code: 'SUPERMARKET_ACCESS_REQUIRED' });
+      }
     }
     const supplierProductId = req.body?.productAtShopId ?? req.params.productAtShopId;
     if (supplierProductId) {

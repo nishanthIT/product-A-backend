@@ -1,0 +1,15 @@
+{
+  "checkedAt": "2026-11-18T04:38:58.187Z",
+  "target": "isolated local test database",
+  "healthStatus": 200,
+  "unauthenticatedOverviewStatus": 401,
+  "loginStatus": 200,
+  "overviewStatus": 200,
+  "incidentsStatus": 200,
+  "accountStatus": 200,
+  "enforcementMode": 0,
+  "retentionDays": 10,
+  "retentionSucceeded": true,
+  "workerRunning": true,
+  "trendAvailable": true
+}

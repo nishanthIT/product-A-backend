@@ -25,9 +25,9 @@ const prisma = new PrismaClient({
 const SUPPLIER_SHOP_MAPPING = {
     'EMBON': 'EM&Bon Cash & Carry',
     'CUT PRICES': 'EM&Bon Cash & Carry',
-    'DHAMECHA': 'DAM&CHA CASH & CARRY',
+    'DHAMECHA': 'Dhamecha',
     'BESTWAY': 'Bestway',
-    'BOOKER': 'Book&er cash and carry',
+    'BOOKER': 'Booker',
     'BUDGEN': 'BUDGENS'
 };
 

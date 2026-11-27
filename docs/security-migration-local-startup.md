@@ -1,5 +1,7 @@
 # Local backend startup: security schema rollout
 
+**18 November 2026:** This page records the older five-table migration. The contextual Security Center requires an additional three-table migration; use [the current startup instructions](contextual-security-center.md#fixing-the-reported-startup-error) for the new `42P01` failure. The new migration was subsequently applied successfully after fixing Node’s per-address connection timeout; the current guide links the apply and independent confirmation evidence.
+
 After explicit user approval on 30 October 2026, migration `20261027130000_central_security_protection` was applied to the configured remote database. The application returned `status: "applied"` and `committed: true`. A separate read-only confirmation returned `status: "already-applied"`, `action: "none"` and no missing tables. All 50 unrelated migration records remained unchanged. Existing business rows were neither modified nor deleted.
 
 The initial read-only inspection that day found every table and scalar column required by the sessions, moderation, cache, lists and chat readiness checks. These five entire tables were missing and have now been created:

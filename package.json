@@ -5,6 +5,16 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
+    "check:local-first": "node scripts/checkLocalFirst.js",
+    "migrate:local-first": "node scripts/migrateLocalFirst.js",
+    "test:catalog-sync": "node tests/catalogSync.integration.mjs",
+    "test:local-first:http": "node --test --test-concurrency=1 tests/localFirst.http.integration.mjs",
+    "sync:prices": "node scripts/syncPrices.js",
+    "test:price-sync": "node --test tests/priceSyncRunner.test.js tests/shopControlClient.test.js tests/shopControlSession.test.js tests/priceSyncStore.test.js tests/supplierTierPresentation.test.js",
+    "test:price-sync:integration": "node --test tests/priceSyncStore.integration.mjs",
+    "supplier-scraping:worker": "node scripts/supplierScrapeWorker.js",
+    "supplier-scraping:migrate": "node scripts/migrateSupplierScraping.js",
+    "test:supplier-scraping": "node --test tests/supplierScraping.unit.test.js tests/supplierScraping.adapters.test.js tests/dhamechaRuntime.test.js tests/bestwayRuntime.test.js tests/supplierScraping.supervisor.test.js tests/supplierScraping.routes.test.js tests/supplierScraping.connection.test.js tests/activehubRuntime.test.js tests/activehubAdapter.test.js",
     "dev": "node server.js",
     "check:mail": "node scripts/checkMail.js",
     "test": "node --test --test-concurrency=1 \"tests/*.test.js\"",
@@ -18,7 +28,10 @@
     "migrate:default-supermarkets": "node scripts/migrateDefaultSupermarkets.js",
     "test:default-supermarkets": "node --test --test-concurrency=1 tests/defaultSupermarkets.test.js",
     "migrate:list-scopes": "node scripts/migrateListScopes.js",
-    "test:multi-supermarkets": "node --test --test-concurrency=1 tests/multiSupermarkets.test.js"
+    "test:multi-supermarkets": "node --test --test-concurrency=1 tests/multiSupermarkets.test.js",
+    "security:migrate": "node scripts/migrateContextualSecurity.js",
+    "security:cleanup": "node scripts/securityMaintenance.js",
+    "test:security": "node --test --test-concurrency=1 tests/securityDetection.test.js tests/securityIncidents.test.js tests/securityProtection.test.js tests/clientNetwork.test.js tests/httpSecurity.test.js tests/securityReadiness.test.js tests/securityPostCommit.test.js tests/contextualSecurityMigration.test.js tests/contextualSecurityConnection.test.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js",

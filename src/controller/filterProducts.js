@@ -1,6 +1,7 @@
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('controller/filterProducts.js');
 import { boundedPage } from '../services/cataloguePresentation.js';
+import { pendingProductReadFilter } from '../services/newProductPermissions.js';
 
 
 
@@ -82,7 +83,8 @@ const getProductFilters = async (req, res) => {
     // Get unique categories from products
     const products = await prisma.product.findMany({
       where: {
-        category: { not: null }
+        category: { not: null },
+        ...pendingProductReadFilter(req.user),
       },
       select: { category: true },
       distinct: ['category']
@@ -136,7 +138,7 @@ const limit = 100
 
 
     // Build the where clause based on filters
-    const whereClause = {};
+    const whereClause = { ...pendingProductReadFilter(req.user) };
     
     // Category filter
     if (category) {

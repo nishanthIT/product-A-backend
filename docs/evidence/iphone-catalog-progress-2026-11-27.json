@@ -1,0 +1,66 @@
+{
+  "observedAt": "2026-11-27T05:47:40.059818+00:00",
+  "source": "Local development backend count-only catalog route diagnostics while the user had the Expo iPhone open",
+  "pagesObserved": 35,
+  "highestRequestedCommittedCursor": "8250",
+  "lastPages": [
+    {
+      "requestedCursor": "6500",
+      "nextCursor": "6750",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "6750",
+      "nextCursor": "7000",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "7000",
+      "nextCursor": "7250",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "7250",
+      "nextCursor": "7500",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "7500",
+      "nextCursor": "7750",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "7750",
+      "nextCursor": "8000",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "8000",
+      "nextCursor": "8250",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    },
+    {
+      "requestedCursor": "8250",
+      "nextCursor": "8500",
+      "records": 250,
+      "hasMore": true,
+      "projection": "identity"
+    }
+  ],
+  "evidenceMeaning": "The client reads each request cursor from its SQLite catalog; it sends the next request only after applying the prior page and committing its cursor. Advancement therefore confirms committed local pages. Direct Hermes diagnostics were unavailable.",
+  "fullDownloadComplete": false
+}

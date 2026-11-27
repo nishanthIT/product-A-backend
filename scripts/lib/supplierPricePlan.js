@@ -5,7 +5,7 @@ import { hash, packageSize } from './productMasterPlan.js';
 import { prepareCostcutterMaster } from './costcutterMasterPlan.js';
 
 export const SUPPLIERS = {
-  DHAMECHA: { id: 'cmhmfswa60000dgqs90qv3x02', name: 'DAM&CHA CASH & CARRY' },
+  DHAMECHA: { id: 'cmhmfswa60000dgqs90qv3x02', name: 'Dhamecha' },
   BESTWAY: { id: 'cmlxrkf550002caussfk5azlh', name: 'Bestway' },
   COSTCUTTER: { id: 'cmvcjmo96000ddgowr3g6avtl', name: 'ActiveHub_CostCutter (Online)' },
 };
@@ -164,10 +164,10 @@ function samePriceRow(existing, intended) {
   return priceEqual(a.price,b.price) && priceEqual(a.offerPrice,b.offerPrice) && stableJson({ ...a, price: null, offerPrice: null }) === stableJson({ ...b, price: null, offerPrice: null });
 }
 
-export function buildSupplierPricePlan(source, state, suppliers = {DHAMECHA:SUPPLIERS.DHAMECHA,BESTWAY:SUPPLIERS.BESTWAY}) {
+export function buildSupplierPricePlan(source, state, suppliers = {DHAMECHA:SUPPLIERS.DHAMECHA,BESTWAY:SUPPLIERS.BESTWAY}, options = {}) {
   for (const [key, shop] of Object.entries(suppliers)) if (!state.shops.some(s => s.id === shop.id && s.name === shop.name && s.shopType === 'WHOLESALE')) throw new Error(`Existing supplier identity mismatch: ${key}`);
   let staged={productCreates:[],packagingCreates:[]};
-  if(suppliers.COSTCUTTER) {
+  if(suppliers.COSTCUTTER && options.prepareMaster !== false) {
     source={...source,records:source.records.map(r=>({...r,inputProblems:[...r.inputProblems]}))};
     staged=prepareCostcutterMaster(source,state);state=staged.state;
   }

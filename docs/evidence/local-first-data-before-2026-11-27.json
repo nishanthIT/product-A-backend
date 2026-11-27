@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-27T04:49:17.676Z",
+  "stage": "before_authorized_migration",
+  "counts": {
+    "products": 74349,
+    "packaging": 14474,
+    "supplier_rows": 27158,
+    "lists": 101,
+    "list_items": 3418,
+    "database_bytes": "271196160"
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "verifiedAt": "2026-11-18T17:43:05.123Z",
+  "barcode": "9322214007806",
+  "masterProductId": "27812-6",
+  "rows": [
+    {
+      "name": "Bestway",
+      "id": "dd7e49c0-e932-4bd3-aeb5-8cb51c67a8be",
+      "price": "5.750000000000000000000000000000",
+      "unitsPerPack": 1,
+      "priceObservedAt": "2026-11-18 17:41:10.408",
+      "sourceObservedAt": "2026-11-18T17:41:10.408Z",
+      "tiers": [
+        {
+          "price": "34.490000000000000000000000000000",
+          "quantity": 6,
+          "quantityBasis": "RETAIL_UNITS"
+        }
+      ]
+    },
+    {
+      "name": "Dhamecha",
+      "id": "cmlsbs2kv0051dgi4q64xwlk2",
+      "price": "28.990000000000000000000000000000",
+      "unitsPerPack": null,
+      "priceObservedAt": null,
+      "sourceObservedAt": "2026-11-18T17:41:09.693Z",
+      "tiers": [
+        {
+          "price": "6.790000000000000000000000000000",
+          "quantity": 1,
+          "quantityBasis": "RETAIL_UNITS"
+        }
+      ]
+    },
+    {
+      "name": "Parfetts",
+      "id": "787f7a7d-30e1-4e1e-9b1c-b99e3d8d4d8b",
+      "price": "5.500000000000000000000000000000",
+      "unitsPerPack": 1,
+      "priceObservedAt": "2026-11-18 17:41:19.011",
+      "sourceObservedAt": "2026-11-18T17:41:19.011Z",
+      "tiers": [
+        {
+          "price": "32.990000000000000000000000000000",
+          "quantity": 6,
+          "quantityBasis": "RETAIL_UNITS"
+        }
+      ]
+    },
+    {
+      "name": "United",
+      "id": "2d2ff43b-59bb-47f8-bc8a-a45f77af775a",
+      "price": "5.330000000000000000000000000000",
+      "unitsPerPack": 1,
+      "priceObservedAt": "2026-11-18 17:41:09.588",
+      "sourceObservedAt": "2026-11-18T17:41:09.588Z",
+      "tiers": [
+        {
+          "price": "31.990000000000000000000000000000",
+          "quantity": 6,
+          "quantityBasis": "RETAIL_UNITS"
+        }
+      ]
+    }
+  ],
+  "integrity": {
+    "history": 0,
+    "duplicateAssociations": 0,
+    "duplicateTiers": 0,
+    "timestampMismatches": 0
+  },
+  "fullDatabaseRunStarted": false,
+  "focusedTests": 36,
+  "databaseTests": 11,
+  "existingRegressionTests": 32
+}

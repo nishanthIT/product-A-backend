@@ -1,14 +1,13 @@
 import { safeLogger } from './safeLogger.js';
 const securityLog = safeLogger('services/accessControl.js');
 import { activeSuspension } from './chatSafety.js';
-import { PrismaClient } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import prisma from '../lib/prisma.js';
 
 // Company (platform) permissions. Only CompanyStaffMembership or the Admin table grant these.
 export const COMPANY_PERMISSIONS = Object.freeze({
   CATALOG_READ: 'catalog.read',
   CATALOG_WRITE: 'catalog.write',
+  NEW_PRODUCTS_MANAGE: 'new_products.manage',
   SHOPS_MANAGE: 'shops.manage',
   LIST_ITEMS_MANAGE: 'list_items.manage',
   PRICE_REPORTS_REVIEW: 'price_reports.review',

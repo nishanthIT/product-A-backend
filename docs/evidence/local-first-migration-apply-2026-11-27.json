@@ -1,0 +1,24 @@
+{
+  "mode": "apply",
+  "committed": true,
+  "migrations": [
+    {
+      "migration": "20261113100000_product_barcode_lookup_index",
+      "checksum": "c154ae1b5d477825b8404d370f146f764534a358aaab87dd749534091832982a",
+      "alreadyApplied": false,
+      "appliedNow": true
+    },
+    {
+      "migration": "20261122120000_local_first_catalog",
+      "checksum": "970fe9633d33b482bf6cc884e336ab1cbb28098711144e0879daaf56b81b3a0d",
+      "alreadyApplied": false,
+      "appliedNow": true
+    },
+    {
+      "migration": "20261122120000_local_list_sync",
+      "checksum": "e346cc757915cc1812252ded2d5d29291559b334c347578eaad253e4c590aa22",
+      "alreadyApplied": false,
+      "appliedNow": true
+    }
+  ]
+}

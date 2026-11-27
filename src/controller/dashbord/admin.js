@@ -1,3 +1,4 @@
+import { assertPendingProductPermission } from '../../services/newProductPermissions.js';
 import { safeLogger } from '../../services/safeLogger.js';
 const securityLog = safeLogger('controller/dashbord/admin.js');
 import { assertProductMasterWrite } from '../../services/productBarcodes.js';
@@ -814,7 +815,8 @@ const updateGlobalCaseBarcode = async (req, res) => {
       select: {
         id: true,
         title: true,
-        caseBarcode: true
+        caseBarcode: true,
+        category: true
       }
     });
 
@@ -822,6 +824,7 @@ const updateGlobalCaseBarcode = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Item not found' });
     }
 
+    assertPendingProductPermission(req.user, existingProduct);
     await assertProductMasterWrite(prisma, itemId, { caseBarcode: normalizedCaseBarcode || null });
     const updatedProduct = await prisma.product.update({
       where: { id: itemId },
@@ -944,6 +947,7 @@ const updateListItemDetails = async (req, res) => {
       return res.status(404).json({ success: false, error: 'Item not found' });
     }
 
+    assertPendingProductPermission(req.user, existingProduct);
     let existingProductAtShop = null;
     if (normalizedShopId) {
       existingProductAtShop = await prisma.productAtShop.findUnique({

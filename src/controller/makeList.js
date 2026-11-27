@@ -1,11 +1,12 @@
+import { listDatabase } from '../services/listTransaction.js';
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('controller/makeList.js');
-import { getEffectivePrice } from '../services/supplierPricing.js';
+import { getEffectivePrice, lowestPriced, priceRank } from '../services/supplierPricing.js';
 import { PrismaClient } from "@prisma/client";
 import { getListSummaries } from '../services/listSummaries.js';
 import { addListProduct } from '../services/listItems.js';
 
-const prisma = new PrismaClient();
+const prisma = listDatabase(new PrismaClient());
 
 // Lists are read directly from PostgreSQL; mutations do not depend on an unused cache.
 
@@ -57,18 +58,11 @@ const getOrCreateUnknownProductAtShop = async (productId) => {
   });
 
   if (!productAtShop) {
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
-      select: { rrp: true },
-    });
-
-    const fallbackPrice = product?.rrp ? parseFloat(product.rrp) : 0;
-
     productAtShop = await prisma.productAtShop.create({
       data: {
         productId,
         shopId: unknownShop.id,
-        price: fallbackPrice,
+        price: 0, // Persisted placeholder; presented as null, never ranked.
         outOfStock: false,
       },
       include: {
@@ -216,24 +210,22 @@ const addProductToList = async (req, res) => {
 
     securityLog.log(`Found ${productAtShops.length} in-stock shops with product ${productId}`);
 
-    let candidateProductAtShops = productAtShops;
+    const stockingSuppliers = productAtShops.filter(row => row.shop?.name !== 'Unknown Shop');
+    // Missing pricing does not mean missing stock. Prefer the cheapest known
+    // amount; if none are known, retain a real stocking supplier so the item
+    // can still be collected. Stable IDs make the unpriced fallback consistent.
+    let lowestPriceEntry = lowestPriced(stockingSuppliers)
+      ?? stockingSuppliers.sort((a, b) => a.id.localeCompare(b.id))[0];
 
-    if (candidateProductAtShops.length === 0) {
+    if (!lowestPriceEntry) {
       // Keep product listable even when unavailable in active shops.
       // This preserves list behavior for out-of-stock or removed inventory scenarios.
       const productExists = await prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
       if (!productExists) return res.status(404).json({ error: 'Product not found' });
       const unknownProductAtShop = await getOrCreateUnknownProductAtShop(productId);
-      candidateProductAtShops = [unknownProductAtShop];
+      lowestPriceEntry = unknownProductAtShop;
       securityLog.log(`No active shop stock for ${productId}. Using Unknown Shop fallback.`);
     }
-
-    // Find the shop with the lowest effective price (considering offers)
-    const lowestPriceEntry = candidateProductAtShops.reduce((lowest, current) => {
-      const currentEffective = getEffectivePrice(current);
-      const lowestEffective = getEffectivePrice(lowest);
-      return currentEffective.price < lowestEffective.price ? current : lowest;
-    });
 
     const finalEffectivePrice = getEffectivePrice(lowestPriceEntry);
     securityLog.log(`Adding product with lowest effective price: £${finalEffectivePrice.price} (${finalEffectivePrice.hasActiveOffer ? 'offer price' : 'regular price'}) at ${lowestPriceEntry.shop.name}`);
@@ -523,7 +515,7 @@ const getListById = async (req, res) => {
         productAtShopId: lp.productAtShop.id
       });
     
-      if (!productMap.has(productId) || effectivePrice.price < productMap.get(productId).lowestPrice) {
+      if (!productMap.has(productId) || priceRank(effectivePrice.price) < priceRank(productMap.get(productId).lowestPrice)) {
         productMap.set(productId, {
           id: lp.id,
           productId: productId,

@@ -9,12 +9,12 @@ dotenv.config({ path: path.join(__dirname, '..', '.env') });
 const prisma = new PrismaClient();
 
 async function mergeDuplicateShops() {
-    console.log('🔧 Merging duplicate DAM&CHA CASH & CARRY shops...\n');
+    console.log('🔧 Merging duplicate Dhamecha shops...\n');
     
     try {
-        // Find all shops with this name
+        // Include the legacy name when inspecting older databases.
         const damchaShops = await prisma.shop.findMany({
-            where: { name: 'DAM&CHA CASH & CARRY' },
+            where: { name: { in: ['Dhamecha', 'DAM&CHA CASH & CARRY'] }, shopType: 'WHOLESALE' },
             include: {
                 _count: {
                     select: { products: true }
@@ -22,7 +22,7 @@ async function mergeDuplicateShops() {
             }
         });
         
-        console.log(`Found ${damchaShops.length} shops named "DAM&CHA CASH & CARRY":`);
+        console.log(`Found ${damchaShops.length} Dhamecha shops:`);
         damchaShops.forEach(shop => {
             console.log(`  - ID: ${shop.id}, Address: ${shop.address}, Products: ${shop._count.products}`);
         });
@@ -101,7 +101,7 @@ async function mergeDuplicateShops() {
         const finalCount = await prisma.productAtShop.count({
             where: { shopId: keepShop.id }
         });
-        console.log(`\n✅ DAM&CHA CASH & CARRY now has: ${finalCount} products`);
+        console.log(`\n✅ Dhamecha now has: ${finalCount} products`);
         
     } catch (error) {
         console.error('Error:', error);

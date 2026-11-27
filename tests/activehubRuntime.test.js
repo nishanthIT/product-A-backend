@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createActivehubRuntime} from '../src/services/supplierScraping/activehubRuntime.js';
+function fixture(options={}){
+ const calls=[],removed=[],state={scope:'test-account',session:true,credentials:false,browser:true,report:{status:'ready',stop_reason:'session_verified'},...options};
+ const files={async access(){if(!state.session)throw Error('missing');},async mkdir(){},async mkdtemp(p){return p+'fixture';},async rm(p){removed.push(p);},async readFile(p){if(p.endsWith('.env'))return `COSTCUTTER_ACCOUNT_SCOPE=${state.scope}\n${state.credentials?'COSTCUTTER_USERNAME=test\nCOSTCUTTER_PASSWORD=private':''}`;if(!state.report)throw Error('missing');return JSON.stringify(state.report);}};
+ const run=async(command,args,config)=>{calls.push({command,args,config});if(args.includes('-e')){if(state.dependenciesMissing)throw Error('missing');return {stdout:JSON.stringify({browser:state.browser})};}await state.wait;if(state.failure)throw Error('secret login details');return {stdout:''};};
+ return {runtime:createActivehubRuntime({environment:{},directory:'/fixture',files,run}),calls,removed};
+}
+test('ActiveHub polling checks local setup and caches without authenticating',async()=>{const f=fixture();assert.equal((await f.runtime.check()).code,'RUNTIME_READY');await f.runtime.check();assert.equal(f.calls.length,1);assert.ok(f.calls[0].args.includes('-e'));});
+test('ActiveHub requires account scope, browser dependencies and login configuration',async()=>{for(const [o,c] of [[{scope:''},'ACCOUNT_SCOPE_REQUIRED'],[{browser:false},'BROWSER_MISSING'],[{session:false},'LOGIN_CONFIGURATION_REQUIRED'],[{dependenciesMissing:true},'DEPENDENCIES_MISSING']])assert.equal((await fixture(o).runtime.prepare()).code,c);});
+test('ActiveHub private credentials can renew a session once and only authenticated prices report ready',async()=>{const f=fixture({session:false,credentials:true});assert.equal((await f.runtime.prepare()).code,'SESSION_READY');assert.equal(f.calls.filter(c=>c.args.includes('--check-session')).length,1);assert.equal(f.removed.length,1);});
+test('ActiveHub preparation is single-flight and never reports a failed or partial probe as ready',async()=>{let release;const wait=new Promise(r=>{release=r;});const f=fixture({wait});const a=f.runtime.prepare(),b=f.runtime.prepare();assert.equal(a,b);release();await a;for(const o of [{report:null,failure:true},{report:{status:'partial',stop_reason:'fetch_failed'}},{report:{status:'auth_required',stop_reason:'login_required'},failure:true}]){const result=await fixture(o).runtime.prepare();assert.equal(result.available,false);assert.doesNotMatch(JSON.stringify(result),/secret login details/);}});

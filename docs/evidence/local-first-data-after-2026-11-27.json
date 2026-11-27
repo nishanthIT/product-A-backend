@@ -1,0 +1,40 @@
+{
+  "at": "2026-11-27T05:09:01.778Z",
+  "stage": "after_authorized_migration",
+  "counts": {
+    "products": 74349,
+    "packaging": 14474,
+    "supplier_rows": 27158,
+    "lists": 101,
+    "list_items": 3418,
+    "catalog_versions": 74349,
+    "usage_rows": 74349
+  },
+  "preserved": {
+    "products": {
+      "before": 74349,
+      "after": 74349,
+      "equal": true
+    },
+    "packaging": {
+      "before": 14474,
+      "after": 14474,
+      "equal": true
+    },
+    "supplier_rows": {
+      "before": 27158,
+      "after": 27158,
+      "equal": true
+    },
+    "lists": {
+      "before": 101,
+      "after": 101,
+      "equal": true
+    },
+    "list_items": {
+      "before": 3418,
+      "after": 3418,
+      "equal": true
+    }
+  }
+}

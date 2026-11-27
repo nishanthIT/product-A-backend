@@ -1,0 +1,47 @@
+{
+  "id": "1e7c4158-a1f3-421f-842e-fe3d09348d74",
+  "statusAtReview": "RUNNING",
+  "syncStatus": "IDLE",
+  "summary": {
+    "total": 3864,
+    "synced": 0,
+    "blocked": 3015,
+    "changed": 849,
+    "eligible": 849,
+    "newTiers": 0,
+    "unchanged": 0,
+    "newAssociations": 849
+  },
+  "staged": 8957,
+  "pending": 5093,
+  "reasons": [
+    {
+      "reason": "unmatched_product",
+      "n": 1847
+    },
+    {
+      "reason": "no_matching_case_configuration",
+      "n": 1108
+    },
+    {
+      "reason": "missing_or_invalid_gtin",
+      "n": 102
+    },
+    {
+      "reason": "ambiguous_product_match",
+      "n": 27
+    },
+    {
+      "reason": "master_unit_size_mismatch",
+      "n": 20
+    },
+    {
+      "reason": "unverified_new_supplier_packaging",
+      "n": 9
+    },
+    {
+      "reason": "ambiguous_new_supplier_base",
+      "n": 4
+    }
+  ]
+}

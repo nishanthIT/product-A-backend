@@ -9,7 +9,7 @@ dotenv.config({ path: path.join(__dirname, '..', '.env') });
 const prisma = new PrismaClient();
 
 async function mergeDamchaShops() {
-    console.log('🔧 Merging DAM&CHA CASH & CARRY shops...\n');
+    console.log('🔧 Merging Dhamecha shops...\n');
     
     try {
         // Original shop (with trailing space, at Croydon)
@@ -89,18 +89,18 @@ async function mergeDamchaShops() {
         });
         console.log(`\n🗑️  Deleted shop: "${deleteShop.name}"`);
         
-        // Trim the name of kept shop (remove trailing space)
+        // Keep the current supplier name after merging legacy records.
         await prisma.shop.update({
             where: { id: keepShop.id },
-            data: { name: 'DAM&CHA CASH & CARRY' }
+            data: { name: 'Dhamecha' }
         });
-        console.log('✅ Fixed shop name (removed trailing space)');
+        console.log('✅ Updated shop name to Dhamecha');
         
         // Final count
         const finalCount = await prisma.productAtShop.count({
             where: { shopId: keepShop.id }
         });
-        console.log(`\n📊 DAM&CHA CASH & CARRY now has: ${finalCount} products`);
+        console.log(`\n📊 Dhamecha now has: ${finalCount} products`);
         
     } catch (error) {
         console.error('Error:', error);

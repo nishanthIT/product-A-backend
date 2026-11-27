@@ -1,6 +1,6 @@
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('controller/priceTiers.js');
-import { getEffectivePrice } from '../services/supplierPricing.js';
+import { getEffectivePrice, lowestPriced, positivePrice, priceTierUnits, retailTierFields } from '../services/supplierPricing.js';
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
@@ -28,6 +28,7 @@ export const getShopProductPriceTiers = async (req, res) => {
         packagingId: t.packagingId,
         quantity: t.quantity,
         price: toMoney(t.price),
+        ...retailTierFields(t),
       })),
     });
   } catch (error) {
@@ -112,21 +113,19 @@ export const getProductPriceTiers = async (req, res) => {
       },
     });
 
-    if (productAtShops.length === 0) {
+    const lowest = lowestPriced(productAtShops, { perUnit: true });
+    if (!lowest) {
       return res.json({ productId, basePrice: null, shopName: null, tiers: [], hasTiers: false });
     }
 
     const effectivePrice = pas => getEffectivePrice(pas).price;
 
-    const lowest = productAtShops.reduce((best, current) =>
-      getEffectivePrice(current).unitPrice < getEffectivePrice(best).unitPrice ? current : best,
-    );
-
     const basePrice = effectivePrice(lowest);
-    const tiers = lowest.priceTiers.map((t) => {
+    const tiers = lowest.priceTiers.filter(t => positivePrice(t.price) !== null).map((t) => {
       const price = toMoney(t.price);
-      const units = t.packagingId ? t.quantity : t.quantity * (lowest.unitsPerPack ?? 1);
+      const units = priceTierUnits(t, lowest.unitsPerPack ?? 1);
       return {
+        ...retailTierFields(t),
         packagingId: t.packagingId,
         quantity: t.quantity,
         price,

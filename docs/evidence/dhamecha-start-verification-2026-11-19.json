@@ -1,0 +1,45 @@
+{
+  "checkedAt": "2026-11-19T12:57:54.796Z",
+  "supplier": "DHAMECHA",
+  "jobId": "df57e8a1-f341-43a5-87f1-c6f6af84fc12",
+  "status": "STOPPED",
+  "progress": {
+    "page": 1,
+    "total": 7511,
+    "failed": 0,
+    "percent": 0,
+    "success": 1,
+    "processed": 1,
+    "etaSeconds": null,
+    "unavailable": 0
+  },
+  "observations": [
+    {
+      "barcode": "5010511482313",
+      "title": "BARRATTS FRUIT SALAD DUO FRUITY \u00a31.15",
+      "packLabel": "12 x 120G",
+      "regularPrice": "8.49",
+      "promotionPrice": "7.99",
+      "effectivePrice": "7.99",
+      "status": "ELIGIBLE",
+      "reasons": []
+    }
+  ],
+  "historyEntriesPublishedByJob": 0,
+  "activeDhamechaJobs": 0,
+  "fullCatalogueCompleted": false,
+  "checks": {
+    "backendTests": 29,
+    "postgresIntegrationTests": 7,
+    "chromiumWorkflow": "passed",
+    "adminProductionBuild": "passed"
+  },
+  "runtime": {
+    "appVersion": "1.4.96",
+    "depot": "4",
+    "authentication": "verified",
+    "worker": "supervised separate process"
+  },
+  "localApiHealth": "healthy",
+  "workerProcessCount": 1
+}

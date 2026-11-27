@@ -63,6 +63,7 @@ model Customer {
 }
 
 model Product {
+  supplierCurrentPrices SupplierCurrentPrice[]
   id                    String                   @id @default(cuid())
   title                 String
   productUrl            String?
@@ -84,6 +85,8 @@ model Product {
   expiryProducts        ExpiryProduct[]
   supermarketStock      SupermarketProductState[]
   wasteRecords          WasteRecord[]
+
+  @@index([caseBarcode])
 }
 
 // A case is a separate trade item. Product.barcode remains the unit identity;
@@ -111,6 +114,10 @@ model ProductPackaging {
 }
 
 model Shop {
+  supplierScrapeJobs SupplierScrapeJob[]
+  supplierCurrentPrices SupplierCurrentPrice[]
+  supplierPromotionVersions SupplierPromotion[]
+  supplierPriceOutbox SupplierPriceOutbox[]
   id               String            @id @default(cuid())
   name             String
   address          String
@@ -243,6 +250,7 @@ model AgeRestrictionRecord {
 }
 
 model ProductAtShop {
+  supplierCurrentPrices SupplierCurrentPrice[]
   id               String             @id @default(cuid())
   price            Decimal
   shopId           String
@@ -276,11 +284,13 @@ model ProductAtShop {
   priceTiers       PriceTier[]
 
   @@unique([shopId, productId])
+  @@index([productId])
   @@index([employeeId, updatedAt])
   @@index([packagingId])
 }
 
 model PriceTier {
+  supplierCurrentPrices SupplierCurrentPrice[]
   id              String        @id @default(cuid())
   productAtShopId String
   quantity        Int
@@ -296,6 +306,146 @@ model PriceTier {
   @@index([packagingId])
   @@unique([productAtShopId, quantity])
   @@index([productAtShopId])
+}
+
+// Supplier worker entities. Partial/expression indexes, append-only history,
+// CHECK constraints and compatibility triggers are maintained by additive SQL.
+model SupplierScrapeJob {
+  id String @id
+  supplier String
+  shopId String
+  status String
+  command String?
+  progress Json @default("{}")
+  checkpoint Json @default("{}")
+  leaseOwner String?
+  leaseUntil DateTime? @db.Timestamp(6)
+  generation Int @default(0)
+  createdBy Int?
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @db.Timestamp(6)
+  completedAt DateTime? @db.Timestamp(6)
+  error String?
+  reviewToken String?
+  review Json?
+  syncStatus String @default("IDLE")
+  syncError String?
+  approvedReviewToken String?
+  syncRecordIds Json?
+  syncedAt DateTime? @db.Timestamp(6)
+  shop Shop @relation(fields:[shopId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  logs SupplierScrapeLog[]
+  records SupplierScrapeRecord[]
+  currentPrices SupplierCurrentPrice[]
+  history SupplierPriceHistory[]
+  outbox SupplierPriceOutbox[]
+  @@index([status,leaseUntil],map:"SupplierScrapeJob_status_lease")
+  @@index([shopId,createdAt(sort:Desc)],map:"SupplierScrapeJob_shop_created")
+}
+model SupplierScrapeLog {
+  id BigInt @id @default(autoincrement())
+  jobId String
+  level String
+  message String
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+  job SupplierScrapeJob @relation(fields:[jobId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  @@index([jobId,id],map:"SupplierScrapeLog_job_id")
+}
+model SupplierScrapeRecord {
+  id String @id
+  jobId String
+  sourceKey String
+  source Json
+  normalized Json
+  corrections Json @default("{}")
+  correctionLog Json @default("[]")
+  editVersion Int @default(0)
+  review Json?
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+  job SupplierScrapeJob @relation(fields:[jobId],references:[id],onDelete:Cascade,onUpdate:NoAction)
+  @@unique([jobId,sourceKey])
+}
+model SupplierPromotion {
+  id String @id
+  shopId String
+  sourceIdentity String
+  versionHash String
+  contextKey String
+  kind String
+  metadata Json
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+  shop Shop @relation(fields:[shopId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  currentPrices SupplierCurrentPrice[]
+  history SupplierPriceHistory[]
+  @@unique([shopId,sourceIdentity,versionHash,contextKey])
+}
+model SupplierCurrentPrice {
+  id String @id
+  shopId String
+  productId String
+  productAtShopId String
+  priceTierId String?
+  configurationKey String
+  pricingContextKey String
+  regularPrice Decimal? @db.Decimal(12,2)
+  promotionPrice Decimal? @db.Decimal(12,2)
+  supplierCurrentPrice Decimal? @db.Decimal(12,2)
+  effectivePrice Decimal @db.Decimal(12,2)
+  currency String @default("GBP")
+  promotionId String?
+  validFrom DateTime? @db.Timestamp(6)
+  validUntil DateTime? @db.Timestamp(6)
+  sourcePricing Json
+  observedAt DateTime @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @db.Timestamp(6)
+  jobId String?
+  revision Int @default(1)
+  manualOverride Boolean @default(false)
+  shop Shop @relation(fields:[shopId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  product Product @relation(fields:[productId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  productAtShop ProductAtShop @relation(fields:[productAtShopId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  priceTier PriceTier? @relation(fields:[priceTierId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  promotion SupplierPromotion? @relation(fields:[promotionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  job SupplierScrapeJob? @relation(fields:[jobId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  history SupplierPriceHistory[]
+  @@unique([productAtShopId,configurationKey,pricingContextKey])
+  @@index([shopId,productId],map:"SupplierCurrentPrice_shop_product")
+  @@index([productId,pricingContextKey],map:"SupplierCurrentPrice_product_context")
+}
+model SupplierPriceHistory {
+  id String @id
+  currentPriceId String
+  jobId String?
+  sourceKey String
+  regularPrice Decimal? @db.Decimal(12,2)
+  promotionPrice Decimal? @db.Decimal(12,2)
+  supplierCurrentPrice Decimal? @db.Decimal(12,2)
+  effectivePrice Decimal @db.Decimal(12,2)
+  currency String
+  promotionId String?
+  observedAt DateTime @db.Timestamp(6)
+  recordKind String @default("SCRAPE")
+  sourceReference Json
+  currentPrice SupplierCurrentPrice @relation(fields:[currentPriceId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  job SupplierScrapeJob? @relation(fields:[jobId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  promotion SupplierPromotion? @relation(fields:[promotionId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@unique([jobId,sourceKey,currentPriceId])
+  @@index([currentPriceId,observedAt(sort:Desc),id],map:"SupplierPriceHistory_configuration_time")
+  @@index([jobId],map:"SupplierPriceHistory_job")
+}
+model SupplierPriceOutbox {
+  id BigInt @id @default(autoincrement())
+  jobId String?
+  shopId String
+  productIds Json
+  status String @default("PENDING")
+  attempts Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamp(6)
+  updatedAt DateTime @default(now()) @db.Timestamp(6)
+  error String?
+  job SupplierScrapeJob? @relation(fields:[jobId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  shop Shop @relation(fields:[shopId],references:[id],onDelete:Restrict,onUpdate:NoAction)
+  @@index([status,id],map:"SupplierPriceOutbox_pending")
 }
 
 model Empolyee {
@@ -1278,6 +1428,7 @@ model CacheEntry {
   revision String
   expiresAt DateTime?
   @@index([expiresAt])
+  @@index([type, expiresAt])
 }
 
 model ModerationDeletionJob {
@@ -1381,4 +1532,115 @@ model SecurityAdminAudit {
   hash String
 
   @@index([createdAt])
+}
+
+// Investigation state is independent of disposable SecurityEvent telemetry.
+model SecurityIncident {
+  id String @id @default(cuid())
+  dedupeKey String @unique
+  groupingKey String
+  subjectKey String?
+  username String?
+  userType String?
+  accountRole String
+  category String
+  rule String
+  reason String
+  severity String
+  riskScore Int @default(0)
+  status String @default("OPEN")
+  firstSeenAt DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  telemetryExpiresAt DateTime
+  requestCount Int @default(0)
+  uniqueRecords Int @default(0)
+  responseBytes Float @default(0)
+  signals Json
+  endpoints Json
+  evidence Json
+  decisions Json @default("[]")
+  automaticActionCount Int @default(0)
+  verified Boolean @default(false)
+  confirmedBy Int?
+  warningIssuedAt DateTime?
+  closedAt DateTime?
+  telemetryPurgedAt DateTime?
+
+  @@index([subjectKey, lastSeenAt])
+  @@index([groupingKey, firstSeenAt])
+  @@index([category, status, lastSeenAt])
+  @@index([telemetryExpiresAt])
+  @@index([status, lastSeenAt])
+}
+
+// Never expires a block automatically. Only an authorized, audited review lifts it.
+model SecurityAccountState {
+  subjectKey String @id
+  username String?
+  accountRole String
+  warningCount Int @default(0)
+  warningIncidentIds Json
+  warningRule String?
+  warningExpiresAt DateTime?
+  lastWarningAt DateTime?
+  lastWarningIncidentId String?
+  acknowledgedAt DateTime?
+  restrictedUntil DateTime?
+  blockedAt DateTime?
+  blockSource String?
+  blockReason String?
+  blockIncidentId String?
+  blockEvidence Json?
+  updatedAt DateTime @updatedAt
+
+  @@index([blockedAt])
+  @@index([warningExpiresAt])
+}
+
+// Durable outbox only for meaningful candidates, never one row per normal request.
+model SecurityCandidate {
+  id String @id
+  createdAt DateTime @default(now())
+  nextAttemptAt DateTime @default(now())
+  processedAt DateTime?
+  attempts Int @default(0)
+  lastError String?
+  context Json
+  details Json
+
+  @@index([processedAt, nextAttemptAt])
+  @@index([createdAt])
+}
+
+// Permanent receipt prevents an old offline retry from repeating a committed change.
+model ListSyncReceipt {
+  principal   String
+  operationId String
+  fingerprint String
+  result      Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  @@id([principal, operationId])
+}
+
+// Compact incremental catalogue state. Raw SQL triggers cover ORM and importer writes.
+model CatalogRevision {
+  id Int @id @default(1)
+  revision BigInt @default(0)
+}
+model CatalogProductVersion {
+  productId String @id
+  revision BigInt @unique
+  deleted Boolean @default(false)
+  changedAt DateTime @default(now())
+}
+model ProductUsage {
+  productId String @id
+  createdAt DateTime @default(now())
+  lastUsedAt DateTime?
+  @@index([lastUsedAt])
+}
+model CatalogProductDeletion {
+  productId String @id
+  deletedAt DateTime @default(now())
+  snapshot Json
 }

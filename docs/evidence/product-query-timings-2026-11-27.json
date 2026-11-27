@@ -1,0 +1,26 @@
+{
+  "mode": "read-only",
+  "sample": "existing product",
+  "stages": [
+    {
+      "query": "previous multi-query identity",
+      "ms": 5908,
+      "found": true
+    },
+    {
+      "query": "single-query identity",
+      "ms": 2045,
+      "found": true
+    },
+    {
+      "query": "previous multi-query identity",
+      "ms": 3698,
+      "found": true
+    },
+    {
+      "query": "single-query identity",
+      "ms": 1530,
+      "found": true
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "completedDate": "2026-11-15",
+  "scope": ["DAM&CHA CASH & CARRY", "bestway"],
+  "historicalSourceMatches": {"dhamecha":134,"bestway":650,"mismatches":0,"liveDatabase":false},
+  "tests": {
+    "existingSupplierPlanner":20,
+    "newMappingAndAdapters":10,
+    "disposablePostgresAndWorkerIntegration":7,
+    "mobileComparison":6,
+    "total":43,
+    "browserWorkflow":"Passed: two suppliers, unknown original, explicit sync confirmation, request token, staff guard, no browser errors"
+  },
+  "buildChecks": {"adminProductionBuild":"passed","mobileTypecheck":"passed","prismaValidation":"passed","prismaGeneration":"passed","adminFullTypecheck":"existing errors in AddProduct.tsx, Chat.tsx and Shops.tsx; none in SupplierScraping.tsx"},
+  "liveBestwayProbe": {"sku":"788117-1","barcode":"7622201694777","displayedPrice":"1.95","regularPrice":null,"pack":"165g × 1","observedAtUTC":"2026-11-14T18:23:53.000Z","products":1,"normalizationErrors":0,"synced":false},
+  "deployment": {"productionMigrationApplied":false,"productionPricesUpdated":false,"databaseConnection":"ETIMEDOUT","dhamechaDevice":"not connected","requiredBestwayConfig":"BESTWAY_ACCOUNT_SCOPE"}
+}

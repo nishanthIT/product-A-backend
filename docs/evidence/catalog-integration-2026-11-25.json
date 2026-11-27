@@ -1,0 +1,22 @@
+{
+  "result": "PASS",
+  "checks": [
+    "complete paged bootstrap",
+    "incremental raw writes",
+    "empty and nonempty priceTiers",
+    "public bundle metadata",
+    "pricing validity",
+    "private data exclusion",
+    "pending permissions",
+    "visibility reset",
+    "concurrent commit ordering",
+    "usage protection",
+    "historical and list protection",
+    "bulk deletion",
+    "tombstones",
+    "resurrection rejection"
+  ],
+  "fixtureProducts": 510,
+  "bootstrapMs": 31,
+  "pages": 11
+}

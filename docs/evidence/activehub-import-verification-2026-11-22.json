@@ -1,0 +1,174 @@
+{
+  "checkedAt": "2026-11-22T06:33:23.722Z",
+  "job": {
+    "id": "1e7c4158-a1f3-421f-842e-fe3d09348d74",
+    "supplier": "COSTCUTTER",
+    "shopId": "cmvcjmo96000ddgowr3g6avtl",
+    "status": "COMPLETED",
+    "syncStatus": "COMPLETED",
+    "syncError": null,
+    "progress": {
+      "page": 55,
+      "total": 13706,
+      "failed": 0,
+      "synced": 13308,
+      "percent": 100,
+      "success": 13706,
+      "processed": 13706,
+      "etaSeconds": 0,
+      "categoriesTotal": 55,
+      "cappedCategories": 0
+    },
+    "syncedAt": "2026-11-22T06:32:38.682Z"
+  },
+  "rows": [
+    {
+      "status": "BLOCKED",
+      "count": 398
+    },
+    {
+      "status": "SYNCED",
+      "count": 13308
+    }
+  ],
+  "operations": {
+    "products": 13168,
+    "newProducts": 6811,
+    "newPackaging": 9334,
+    "newSupplierLinks": 13168,
+    "newQuantityTiers": 139
+  },
+  "prices": {
+    "current": 13307,
+    "base": 13168,
+    "tiers": 139,
+    "unknownOriginal": 13307,
+    "manualOverrides": 0
+  },
+  "history": [
+    {
+      "recordKind": "SCRAPE",
+      "count": 13308
+    }
+  ],
+  "integrity": {
+    "priceProjectionMismatches": 0,
+    "packQuantityMismatches": 0,
+    "duplicateHistoryKeys": 0,
+    "historyObservationMismatch": 0,
+    "progressCountMismatch": 0,
+    "unknownOriginalMismatches": 0
+  },
+  "outbox": [
+    {
+      "status": "PUBLISHED",
+      "count": 28
+    }
+  ],
+  "blockedReasons": [
+    {
+      "reason": "master_unit_size_mismatch",
+      "count": 183
+    },
+    {
+      "reason": "missing_or_invalid_gtin",
+      "count": 174
+    },
+    {
+      "reason": "unmatched_product",
+      "count": 174
+    },
+    {
+      "reason": "no_matching_case_configuration",
+      "count": 158
+    },
+    {
+      "reason": "ambiguous_product_match",
+      "count": 39
+    },
+    {
+      "reason": "conflicting_source_prices_or_packages",
+      "count": 2
+    }
+  ],
+  "examples": [
+    {
+      "title": "Coop Custard Creams — 300 g",
+      "barcode": "5000128584364",
+      "packetSize": "300 g",
+      "unitsPerPack": 20,
+      "pricedUnitSize": "300g",
+      "price": "12.790000000000000000000000000000",
+      "offerPrice": "12.790000000000000000000000000000",
+      "caseBarcode": null,
+      "unitsPerCase": 20,
+      "packageSize": "300g",
+      "regularPrice": null
+    },
+    {
+      "title": "COOP 4ROLL WHITE RECYCLED 4s",
+      "barcode": "5000128967501",
+      "packetSize": "4s",
+      "unitsPerPack": 12,
+      "pricedUnitSize": "4s",
+      "price": "18.990000000000000000000000000000",
+      "offerPrice": "18.990000000000000000000000000000",
+      "caseBarcode": null,
+      "unitsPerCase": 12,
+      "packageSize": "4s",
+      "regularPrice": null
+    },
+    {
+      "title": "NORDIC SPIRIT MINT X-STRONG 12MG",
+      "barcode": "5000143403190",
+      "packetSize": "20PK",
+      "unitsPerPack": 5,
+      "pricedUnitSize": "20s",
+      "price": "21.990000000000000000000000000000",
+      "offerPrice": "21.990000000000000000000000000000",
+      "caseBarcode": null,
+      "unitsPerCase": 5,
+      "packageSize": "20s",
+      "regularPrice": null
+    },
+    {
+      "title": "DR OETKER REAL CHOCOLATE CHIPS PLAIN",
+      "barcode": "5000254021986",
+      "packetSize": "100g",
+      "unitsPerPack": 9,
+      "pricedUnitSize": "100g",
+      "price": "18.090000000000000000000000000000",
+      "offerPrice": "18.090000000000000000000000000000",
+      "caseBarcode": null,
+      "unitsPerCase": 9,
+      "packageSize": "100g",
+      "regularPrice": null
+    },
+    {
+      "title": "BAKER ST MEGA BURGER BUNS 4PK",
+      "barcode": "5027952005964",
+      "packetSize": "4pk",
+      "unitsPerPack": 7,
+      "pricedUnitSize": "4s",
+      "price": "10.790000000000000000000000000000",
+      "offerPrice": "10.790000000000000000000000000000",
+      "caseBarcode": "5027952005971",
+      "unitsPerCase": 7,
+      "packageSize": "4pk",
+      "regularPrice": null
+    },
+    {
+      "title": "Magners Pear Pint — 568 ml",
+      "barcode": "5391516871143",
+      "packetSize": "568 ml",
+      "unitsPerPack": 12,
+      "pricedUnitSize": "568ml",
+      "price": "17.990000000000000000000000000000",
+      "offerPrice": "17.990000000000000000000000000000",
+      "caseBarcode": null,
+      "unitsPerCase": 12,
+      "packageSize": "568ml",
+      "regularPrice": null
+    }
+  ]
+}

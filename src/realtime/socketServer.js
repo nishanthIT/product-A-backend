@@ -1,6 +1,7 @@
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('realtime/socketServer.js');
 import { activeSecurityRestriction, securityBudgets, securityBudgetIdentity, subjectKeyOf } from '../services/securityProtection.js';
+import { getAccountSecurityState } from '../services/securityIncidents.js';
 import cookieParser from 'cookie-parser';
 import { readSessionToken } from '../services/sessionSecurity.js';
 import { serviceError } from '../services/serviceErrors.js';
@@ -163,19 +164,35 @@ export function attachSocketServer(io, { userSockets, cacheService }) {
       });
     }
 
-    socket.on('join_shop_lists', async (shopId) => {
+    socket.on('join_shop_lists', async (shopId, acknowledge) => {
       if (!shopId) return;
+      const room = `shop_${shopId}_lists`;
+      const deny = () => {
+        socket.leave(room);
+        socket.emit('shop_lists_denied', { shopId });
+        if (typeof acknowledge === 'function') acknowledge({ success: false, code: 'CATALOGUE_ACCESS_DENIED' });
+      };
       try {
         const principal = await resolvePrincipal(socket.claims, undefined, String(shopId));
         if (!principal.user || (principal.user.userType === 'EMPLOYEE' && !hasShopFeatureAccess(principal.user, SHOP_FEATURES.LISTS)) || !(await canAccessShop(socket.claims, String(shopId)))) {
-          socket.emit('shop_lists_denied', { shopId });
-          return;
+          return deny();
         }
+        const allowed = async () => {
+          const [state, restriction] = await Promise.all([
+            getAccountSecurityState(subjectKeyOf(principal.user)),
+            activeSecurityRestriction({ user: principal.user, ip: socket.handshake.address }, 'catalogue'),
+          ]);
+          return !restriction && !state?.blockedAt && !(state?.restrictedUntil && +state.restrictedUntil > Date.now());
+        };
+        if (!await allowed()) return deny();
+        await socket.join(room);
+        // Close a concurrent block/eviction race while membership was being added.
+        if (!await allowed()) return deny();
+        if (typeof acknowledge === 'function') acknowledge({ success: true });
       } catch (err) {
         securityLog.error('join_shop_lists check failed:', err.message);
-        return;
+        deny();
       }
-      socket.join(`shop_${shopId}_lists`);
     });
 
     socket.on('leave_shop_lists', (shopId) => {

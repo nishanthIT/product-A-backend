@@ -1,0 +1,15 @@
+{
+  "checkedAt": "2026-11-18T04:51:30.817Z",
+  "target": "configured database",
+  "listener": "127.0.0.1:3108",
+  "healthStatus": 200,
+  "health": {
+    "success": true,
+    "status": "healthy"
+  },
+  "startupConfirmed": true,
+  "initialReadinessStatus": 503,
+  "cacheMode": "postgresql (local Redis unavailable)",
+  "mailDisabledForSmoke": true,
+  "chatRetentionDisabledForSmoke": true
+}

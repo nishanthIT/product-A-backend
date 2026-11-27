@@ -1,18 +1,19 @@
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('controller/addProduct.js');
-import { presentCatalogueProduct } from '../services/cataloguePresentation.js';
+import { performance } from 'node:perf_hooks';
+import { catalogDatabase, deleteUnusedProducts, presentSyncProduct } from '../services/catalogSync.js';
+import { presentCatalogueProduct, presentCatalogueIdentity, catalogProjection, catalogueIdentitySelect, catalogueProductSelect, cataloguePackagingSelect } from '../services/cataloguePresentation.js';
 import { safeImageBarcode } from '../services/uploadValidation.js';
-import { getEffectivePrice, presentSupplierPrice } from '../services/supplierPricing.js';
+import { getEffectivePrice, presentSupplierPrice, supplierPriceSelect } from '../services/supplierPricing.js';
 import { assertProductMasterWrite, resolveProductBarcode } from '../services/productBarcodes.js';
-import { PrismaClient } from "@prisma/client";
+import { assertPendingProductPermission, canReadPendingProducts, pendingProductReadFilter, USER_SUBMITTED_PENDING_CATEGORY } from '../services/newProductPermissions.js';
+import prisma from '../lib/prisma.js';
 import {
   indexProduct,
   orderByRank,
   removeIndexedProduct,
   searchProductIds,
 } from "../services/productSearchService.js";
-const prisma = new PrismaClient();
-const USER_SUBMITTED_PENDING_CATEGORY = 'USER_SUBMITTED_PENDING';
 
 const getOrCreateUnknownShop = async () => {
   const UNKNOWN_SHOP_NAME = 'Unknown Shop';
@@ -310,6 +311,7 @@ const editProduct = async (req, res) => {
       }
 
       // Determine target barcode (existing or new)
+      assertPendingProductPermission(req.user, existingProduct);
       const targetBarcode = barcode || existingProduct.barcode;
       
       // Validate barcode for image upload
@@ -402,6 +404,7 @@ const getProductById = async (req, res) => {
   const { id } = req.params;
 
   try {
+    const identityOnly = catalogProjection(req.query.projection) === 'identity';
     // Validate ID parameter
     if (!id) {
       return res.status(400).json({ error: "Product ID is required." });
@@ -410,7 +413,7 @@ const getProductById = async (req, res) => {
     // Fetch product by ID and include related shops
     const product = await prisma.product.findUnique({
       where: { id },
-      include: {
+      ...(identityOnly ? { select: { ...catalogueIdentitySelect, packagingConfigurations: { select: cataloguePackagingSelect, orderBy: { caseGtin: 'asc' } } } } : { include: {
         packagingConfigurations: { orderBy: { caseGtin: 'asc' } },
         shops: {
           where: { shop: { shopType: 'WHOLESALE' } },
@@ -418,19 +421,23 @@ const getProductById = async (req, res) => {
             shop: true, priceTiers: true, // Include shop details
           },
         },
-      },
+      } }),
     });
 
     // Handle case where product is not found
     if (!product) {
       return res.status(404).json({ error: "Product not found." });
     }
+    if (!canReadPendingProducts(req.user)) assertPendingProductPermission(req.user, product);
+
+    if (identityOnly) return res.status(200).json({ success: true, projection: 'identity', data: presentCatalogueIdentity(product), catalogProduct: presentCatalogueIdentity(product, { canonical: true }) });
 
     // Format response with shop details
     const formattedShops = product.shops.map(row => presentSupplierPrice(row, product.matchedPackaging));
 
     res.status(200).json({
       success: true,
+      catalogProduct: presentSyncProduct(product),
       data: {
         ...presentCatalogueProduct(product),
         barcode: product.barcode ? product.barcode.toString() : null,
@@ -438,6 +445,7 @@ const getProductById = async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message, code: error.code });
     securityLog.error("Error fetching product by ID:", error);
     res.status(500).json({ error: "Internal server error." });
   }
@@ -448,6 +456,7 @@ const getProductByBarcode = async (req, res) => {
   const field = String(req.query.field || '').trim().toLowerCase();
 
   try {
+    const identityOnly = catalogProjection(req.query.projection) === 'identity';
     // Validate barcode parameter
     if (!barcode) {
       return res.status(400).json({ error: "Barcode is required." });
@@ -458,17 +467,34 @@ const getProductByBarcode = async (req, res) => {
     }
     const cleanBarcode = barcode.trim();
     if (!cleanBarcode) return res.status(400).json({ error: 'Barcode is required.' });
-    const product = await resolveProductBarcode(prisma, cleanBarcode, {
-      field,
-      include: { shops: { where: { shop: { shopType: 'WHOLESALE' } }, include: { shop: true, priceTiers: true } } },
-    });
+    let product;
+    const lookupStarted = performance.now();
+    try {
+      product = await resolveProductBarcode(prisma, cleanBarcode, {
+        field, identityOnly,
+        select: {
+          ...(identityOnly ? catalogueIdentitySelect : catalogueProductSelect),
+          packagingConfigurations: { select: cataloguePackagingSelect },
+          ...(!identityOnly && { shops: { where: { shop: { shopType: 'WHOLESALE' } }, select: supplierPriceSelect } }),
+        },
+      });
+    } finally {
+      // Includes pool/query/hydration latency, excludes authentication, network
+      // and serialization. No barcode or other account data enters the header.
+      res.append('Server-Timing', `barcode-db;dur=${(performance.now() - lookupStarted).toFixed(2)}`);
+    }
 
     // Handle case where product is not found
     if (!product) {
       securityLog.log("Product not found for barcode:", cleanBarcode);
-      return res.status(404).json({ error: "Product not found." });
+      return res.status(404).json({ error: "Product not found.", code: 'PRODUCT_NOT_FOUND' });
     }
 
+    if (!canReadPendingProducts(req.user)) assertPendingProductPermission(req.user, product);
+    if (identityOnly) return res.status(200).json({ success: true, projection: 'identity', data: {
+      ...presentCatalogueIdentity(product),
+      ...(product.matchedPackaging && { caseBarcode: product.matchedPackaging.caseBarcode, caseSize: String(product.matchedPackaging.unitsPerCase), packetSize: product.matchedPackaging.packageSize }),
+    }, catalogProduct: presentCatalogueIdentity(product, { canonical: true }) });
     securityLog.log("Product found:", product.title);
 
     // Format response with shop details
@@ -476,6 +502,7 @@ const getProductByBarcode = async (req, res) => {
 
     res.status(200).json({
       success: true,
+      catalogProduct: presentSyncProduct(product),
       data: {
         ...presentCatalogueProduct(product),
         barcode: product.barcode ? product.barcode.toString() : null,
@@ -781,6 +808,7 @@ const approveSubmittedProduct = async (req, res) => {
 const searchProducts = async (req, res) => {
   try {
     const { q, limit = 20 } = req.query;
+    const identityOnly = catalogProjection(req.query.projection) === 'identity';
 
     if (!q || typeof q !== 'string' || q.trim().length < 2) {
       return res.status(400).json({ error: "Search query must be at least 2 characters" });
@@ -792,9 +820,18 @@ const searchProducts = async (req, res) => {
     const rankedIds = ranked.map((r) => r.id);
     const scoreById = new Map(ranked.map((r) => [r.id, r.score]));
 
+    if (identityOnly) {
+      const rows = rankedIds.length ? await prisma.product.findMany({
+        where: { id: { in: rankedIds }, ...pendingProductReadFilter(req.user) },
+        select: { ...catalogueIdentitySelect, packagingConfigurations: { select: cataloguePackagingSelect, orderBy: { caseGtin: 'asc' } } },
+      }) : [];
+      const data = orderByRank(rows, rankedIds).slice(0, take).map(product => presentCatalogueIdentity(product, { canonical: true }));
+      return res.status(200).json({ success: true, projection: 'identity', count: data.length, data });
+    }
+
     const rows = rankedIds.length
       ? await prisma.product.findMany({
-          where: { id: { in: rankedIds } },
+          where: { id: { in: rankedIds }, ...pendingProductReadFilter(req.user) },
           include: {
             packagingConfigurations: { orderBy: { caseGtin: 'asc' } },
             shops: {
@@ -817,7 +854,7 @@ const searchProducts = async (req, res) => {
 
     // Format response with offer price logic
     const formattedProducts = products.map(product => {
-      const effectivePrices = product.shops.map(shop => getEffectivePrice(shop));
+      const effectivePrices = product.shops.map(shop => getEffectivePrice(shop)).filter(price => price.price != null);
       const lowestEffectivePrice = effectivePrices.length > 0 ? 
         Math.min(...effectivePrices.map(ep => ep.price)) : null;
       
@@ -842,6 +879,7 @@ const searchProducts = async (req, res) => {
       data: formattedProducts,
     });
   } catch (error) {
+    if (error.statusCode) return res.status(error.statusCode).json({ error: error.message, code: error.code });
     securityLog.error("Error searching products:", error);
     res.status(500).json({ error: "Internal server error" });
   }
@@ -856,48 +894,11 @@ const deleteProduct = async (req, res) => {
       return res.status(400).json({ error: "Product ID is required" });
     }
 
-    // Check if product exists
-    const product = await prisma.product.findUnique({
-      where: { id },
-      include: {
-        shops: true,
-      }
-    });
-
-    if (!product) {
-      return res.status(404).json({ error: "Product not found" });
+    const result = await deleteUnusedProducts(catalogDatabase(), [id]);
+    if (!result.deletedIds.length) {
+      const reason = result.skipped[0]?.reason || 'Product cannot be deleted';
+      return res.status(reason === 'Product no longer exists' ? 404 : 409).json({ error: reason, code: 'PRODUCT_PROTECTED' });
     }
-
-    // Get all ProductAtShop IDs for this product
-    const productAtShopIds = product.shops.map(s => s.id);
-
-    // Delete related records first (cascade delete)
-    // 1. Delete from ListProduct (which references ProductAtShop)
-    if (productAtShopIds.length > 0) {
-      await prisma.listProduct.deleteMany({
-        where: { 
-          productAtShopId: {
-            in: productAtShopIds
-          }
-        }
-      });
-    }
-
-    // 2. Delete from ProductAtShop
-    await prisma.productAtShop.deleteMany({
-      where: { productId: id }
-    });
-
-    // 3. Delete price reports related to this product
-    await prisma.priceReport.deleteMany({
-      where: { productId: id }
-    });
-
-    // Finally delete the product
-    await prisma.product.delete({
-      where: { id }
-    });
-    removeIndexedProduct(id);
 
     res.status(200).json({
       success: true,

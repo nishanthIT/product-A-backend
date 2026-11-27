@@ -1,0 +1,20 @@
+[
+  {
+    "endpoint": "local-catalog",
+    "status": 401,
+    "durationMs": 2078,
+    "response": "{\"error\":\"Authentication required - No token found\"}"
+  },
+  {
+    "endpoint": "local-product",
+    "status": 401,
+    "durationMs": 1859,
+    "response": "{\"error\":\"Authentication required - No token found\"}"
+  },
+  {
+    "endpoint": "production-catalog",
+    "status": 403,
+    "durationMs": 121,
+    "response": "error code: 1010\n"
+  }
+]

@@ -1,0 +1,11 @@
+{
+  "migration": "20261115120000_contextual_security_center",
+  "checksum": "c500e80449053e4bd79ef391adeb7909c91de949fe4c45e7375cc5b6db03bf1f",
+  "mode": "dry-run",
+  "alreadyApplied": true,
+  "appliedNow": false,
+  "tablesCreated": [],
+  "oldAutomaticCatalogueRestrictionsToLift": 0,
+  "enforcementMode": "monitor",
+  "telemetryRetentionDays": 10
+}

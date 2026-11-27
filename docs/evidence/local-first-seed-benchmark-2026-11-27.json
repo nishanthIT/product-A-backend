@@ -1,0 +1,23 @@
+{
+  "database": "disposable-local-postgresql18",
+  "productRows": 74349,
+  "elapsedMs": 25848,
+  "timings": [
+    {
+      "kind": "catalog-sql",
+      "ms": 25842
+    },
+    {
+      "kind": "list-sql",
+      "ms": 0
+    }
+  ],
+  "after": {
+    "products": 74349,
+    "versions": 74349,
+    "usage": 74349,
+    "revision": "74349"
+  },
+  "committed": true,
+  "limitation": "Synthetic identities only; no production supplier-price/list rows, live writers, network latency or hardware match."
+}

@@ -1,0 +1,20 @@
+{
+  "verifiedAt": "2026-11-27T11:21:46.961Z",
+  "barcode": "5000166014793",
+  "productName": "Pedigree Adult Wet Dog Food Original In Loaf Can — 400 g",
+  "environment": "configured database in read-only mode; actual barcode controller and mobile SQLite on host; excludes HTTP authentication and phone timing",
+  "found": true,
+  "serverFallbackCalls": 1,
+  "controllerMs": 3414,
+  "persistedAfterCloseAndReopen": true,
+  "offlineScans": 20,
+  "offlineServerCalls": 0,
+  "offlineLookupP95Ms": 0.26,
+  "localSearchAndBrowseFound": true,
+  "pricingExcluded": true,
+  "storage": {
+    "products": 1,
+    "tombstones": 0,
+    "bytes": 81920
+  }
+}

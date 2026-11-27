@@ -27,6 +27,7 @@ function samePublicSuccess(actual, expected) {
 before(async () => {
   // No real SMTP connection or message leaves this disposable integration run.
   process.env.MAIL_PASS = 'disposable-mail-fixture';
+  process.env.MAIL_TRANSPORT = 'smtp';
   mock.method(nodemailer, 'createTransport', () => ({ sendMail: async message => {
     assert.equal(typeof message.to, 'object');
     message = { ...message, to: message.to.address };
@@ -66,7 +67,7 @@ test('registration/recovery responses and resend cooldown do not reveal whether 
   const missing = await app.login('no-account@example.test', 'wrong-password');
   assert.equal(wrong.status, 401); assert.deepEqual(wrong.body, missing.body);
   assert.equal(JSON.stringify(wrong.body).includes('passwordHash'), false);
-  assert.equal(await db.securityEvent.count({ where: { rule: 'AUTH_FAILURE', subjectKey: `CUSTOMER:${seed.a.owner.id}` } }), 1);
+  assert.equal(await db.securityEvent.count({ where: { rule: 'AUTH_FAILURE', subjectKey: `CUSTOMER:${seed.a.owner.id}` } }), 0, 'a single mistyped password is not a security incident');
 });
 
 test('SMTP failures return the same retryable registration error for new and existing accounts', async () => {

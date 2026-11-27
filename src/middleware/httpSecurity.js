@@ -97,7 +97,10 @@ export function requestConstraints(req, res, next) {
     if (['page', 'limit', 'pageSize', 'offset', 'skip'].includes(key)) {
       const max = key === 'page' ? 1000 : ['offset', 'skip'].includes(key) ? 100000 : 500;
       const min = ['offset', 'skip'].includes(key) ? 0 : 1;
-      if (!/^\d+$/.test(value) || !Number.isSafeInteger(+value) || +value < min || +value > max) return reject();
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(+value) || +value < min || +value > max) {
+        req.securityInvalidPagination = true;
+        return reject();
+      }
     }
   }
   let nodes = 0;

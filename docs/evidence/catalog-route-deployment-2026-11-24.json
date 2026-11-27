@@ -1,0 +1,10 @@
+{
+  "checkedOn": "2026-11-24",
+  "method": "GET",
+  "url": "https://backend.h7tex.com/api/catalog/sync",
+  "authenticated": false,
+  "status": 404,
+  "responseSummary": "Cannot GET /api/catalog/sync",
+  "conclusion": "The configured remote backend does not expose the new catalog synchronization route. Deploy the backend source and additive catalog migration before full catalog bootstrap can work.",
+  "productionMutations": false
+}

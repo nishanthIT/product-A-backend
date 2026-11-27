@@ -1,6 +1,7 @@
+import { listDatabase } from '../services/listTransaction.js';
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('routes/listRoutes.js');
-import { getEffectivePrice } from '../services/supplierPricing.js';
+import { getEffectivePrice, lowestPriced } from '../services/supplierPricing.js';
 import { presentListProduct } from '../services/listPresentation.js';
 import { isOutOfStock, loadOutOfStock, moveToOutOfStock } from '../services/outOfStock.js';
 import { requireListScope } from '../middleware/listScope.js';
@@ -10,7 +11,7 @@ import { isAuthenticated, requireShopFeature } from '../middleware/authware.js';
 import { SHOP_FEATURES } from '../services/accessControl.js';
 
 const router = express.Router();
-const prisma = new PrismaClient();
+const prisma = listDatabase(new PrismaClient());
 
 // Retry wrapper for database operations (handles Neon cold starts)
 const withRetry = async (operation, maxRetries = 3, delayMs = 1000) => {
@@ -672,7 +673,7 @@ router.put('/togglePurchased', authenticateToken, async (req, res) => {
         id: listProduct.id,
       },
       data: {
-        isPurchased: !listProduct.isPurchased,
+        isPurchased: typeof req.body.isPurchased === 'boolean' ? req.body.isPurchased : !listProduct.isPurchased,
       },
       include: {
         productAtShop: {
@@ -763,7 +764,7 @@ router.put('/toggleUrgent', authenticateToken, async (req, res) => {
 
     const updatedProduct = await withRetry(() => prisma.listProduct.update({
       where: { id: listProduct.id },
-      data: { isUrgent: !listProduct.isUrgent },
+      data: { isUrgent: typeof req.body.isUrgent === 'boolean' ? req.body.isUrgent : !listProduct.isUrgent },
       include: { productAtShop: { include: { product: true, shop: true } } },
     }));
 
@@ -965,7 +966,7 @@ const loadMovableListProduct = async (req, res) => {
 // Ordinary destinations merge matching supplier rows. Out of Stock preserves
 // row IDs and original-list provenance, including alternate real-ID callers.
 const moveListProductToList = async (req, { list, listProduct, targetList }) => {
-  const { merged } = await prisma.$transaction(async tx => {
+  const { merged, listProductId } = await prisma.$transaction(async tx => {
     await lockListProductRows(tx, [list.id, targetList.id], listProduct.productAtShop.productId);
     const current = await tx.listProduct.findFirst({ where: { id: listProduct.id, listId: list.id } });
     if (!current || current.bundlePromotionId) throw Object.assign(new Error('This item changed. Refresh the list and try again.'), { status: 409 });
@@ -997,7 +998,7 @@ const moveListProductToList = async (req, { list, listProduct, targetList }) => 
       });
     }
     await tx.list.updateMany({ where: { id: { in: [list.id, targetList.id] } }, data: { updatedAt: new Date() } });
-    return { merged: !!existing };
+    return { merged: !!existing, listProductId: existing?.id || current.id };
   }, { maxWait: 15000, timeout: 60000 });
 
   if (req.io) {
@@ -1010,7 +1011,7 @@ const moveListProductToList = async (req, { list, listProduct, targetList }) => 
     }
   }
 
-  return { merged };
+  return { merged, listProductId };
 };
 
 // Move a list item to another of the user's lists (Collect Mode — product unavailable)
@@ -1034,13 +1035,13 @@ router.put('/moveToList', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Target list not found' });
     }
 
-    const { merged } = await moveListProductToList(req, { ...ctx, targetList });
+    const { merged, listProductId } = await moveListProductToList(req, { ...ctx, targetList });
 
     res.json({
       message: `Moved to ${targetList.name}`,
       targetListId: targetList.id,
       targetListName: targetList.name,
-      merged,
+      merged, listProductId,
     });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ error: error.message });
@@ -1216,11 +1217,8 @@ router.get('/:id/lowest-prices', authenticateToken, async (req, res) => {
     const lowestPrices = {};
     productIds.forEach(productId => {
       const prices = allPrices.filter(price => price.productId === productId);
-      if (prices.length > 0) {
-        lowestPrices[productId] = prices.reduce((lowest, current) => 
-          getEffectivePrice(current).price < getEffectivePrice(lowest).price ? current : lowest
-        );
-      }
+      const lowest = lowestPriced(prices);
+      if (lowest) lowestPrices[productId] = lowest;
     });
 
     res.json({ lowestPrices });
@@ -1354,11 +1352,8 @@ router.post('/check-bundle-before-add', authenticateToken, async (req, res) => {
     // Helper function to get effective price (uses the real schema field)
 
     // Cheapest shop overall — used for pricing and as a fallback target.
-    const lowestPriceEntry = productAtShops.reduce((lowest, current) => {
-      const currentEffective = getEffectivePrice(current);
-      const lowestEffective = getEffectivePrice(lowest);
-      return currentEffective.price < lowestEffective.price ? current : lowest;
-    });
+    const lowestPriceEntry = lowestPriced(productAtShops);
+    if (!lowestPriceEntry) return res.json({ productId, price: null, offers: [], hasOffers: false });
 
     // Claiming a bundle needs a productAtShop for the BUY item's product at the
     // SAME shop as the promotion (free items are resolved at that shop). Pick
@@ -1373,7 +1368,7 @@ router.post('/check-bundle-before-add', authenticateToken, async (req, res) => {
             p => p.shopId === promo.shopId && p.productId === buyItem.productId
           )
         : null;
-      if (!entry) continue;
+      if (!entry || getEffectivePrice(entry).price == null) continue;
       if (activeBundlePromotions.length === 0) selectedEntry = entry;
       if (entry.shopId === selectedEntry.shopId && entry.productId === selectedEntry.productId) {
         activeBundlePromotions.push(promo);

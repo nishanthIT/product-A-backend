@@ -1,0 +1,19 @@
+{
+  "checkedAt": "2026-11-22T07:23:09.841Z",
+  "jobId": "1e7c4158-a1f3-421f-842e-fe3d09348d74",
+  "selectedProducts": 6811,
+  "savedImages": 5669,
+  "unavailable": 1142,
+  "downloadFailures": 0,
+  "jpegFilesInOutput": 5669,
+  "bytes": 29403143,
+  "dimensions": {
+    "150x150": 5668,
+    "94x150": 1
+  },
+  "invalidImages": [],
+  "output": "/home/n1sh/Start_up/Paymi/product-A-backend/images",
+  "manifest": "/home/n1sh/Start_up/Paymi/product-A-backend/.private-supplier-scrapes/images/1e7c4158-a1f3-421f-842e-fe3d09348d74/manifest.json",
+  "report": "/home/n1sh/Start_up/Paymi/product-A-backend/.private-supplier-scrapes/images/1e7c4158-a1f3-421f-842e-fe3d09348d74/report.json",
+  "unavailableCsv": "/home/n1sh/Start_up/Paymi/product-A-backend/.private-supplier-scrapes/images/1e7c4158-a1f3-421f-842e-fe3d09348d74/unavailable-images.csv"
+}

@@ -1,11 +1,14 @@
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 import redisService from './redisService.js';
 import { DatabaseCache, cacheKey } from './databaseCache.js';
 import { readSessionToken, jwtSecret } from './sessionSecurity.js';
+import { clientNetwork } from './clientNetwork.js';
+import { verifiedAccountRole, securityWorkflow } from './securityDetection.js';
+import { observeSecurityActivity } from './securityAnalysisWorker.js';
 
-export const securityDb = new PrismaClient();
+export const securityDb = prisma;
 export const securityHash = value => crypto.createHash('sha256').update(String(value)).digest('hex');
 export const SECURITY_SCOPES = Object.freeze(['account', 'catalogue', 'auth', 'upload']);
 export const SECURITY_CATEGORIES = Object.freeze(['authentication', 'authorization', 'rate_limit', 'scraping', 'upload', 'administrative', 'availability']);
@@ -15,14 +18,24 @@ export const SECURITY_DEFAULTS = Object.freeze({
   sessionRequestsPerMinute: 240, uploadRequestsPerHour: 120, distinctProductsPerHour: 1200, distinctProductsPerDay: 4000,
   distinctPricesPerHour: 6000, distinctSearchesPerHour: 300, distinctPagesPerHour: 120,
   concurrentRequests: 12, requestTimeoutSeconds: 30, maximumResponseBytes: 8 * 1024 * 1024,
-  restrictionAfterViolations: 8, restrictionSeconds: 4 * 3600, retentionDays: 90, companyCatalogueMultiplier: 8,
+  restrictionAfterViolations: 8, restrictionSeconds: 4 * 3600, retentionDays: 10, companyCatalogueMultiplier: 8,
+  enforcementMode: 0, incidentGroupingSeconds: 1800, warningPeriodDays: 10, warningLimit: 3,
+  temporaryRestrictionSeconds: 900, riskObserveThreshold: 25, riskInvestigateThreshold: 50,
+  riskHighThreshold: 70, riskCriticalThreshold: 85, detectionWindowSeconds: 300,
+  lookupRequestsPerMinute: 80, sequentialLookupThreshold: 30, uniqueLookupThreshold: 80,
+  denialThreshold: 8, bulkPageAllowance: 1000, alertMinimumSeverity: 2,
 });
 export const SECURITY_POLICY_BOUNDS = Object.freeze({
   accountRequestsPerMinute: [30, 3000], catalogueRequestsPerMinute: [20, 1000], ipRequestsPerMinute: [300, 30000],
   sessionRequestsPerMinute: [20, 3000], uploadRequestsPerHour: [20, 1000], distinctProductsPerHour: [100, 10000], distinctProductsPerDay: [200, 30000],
   distinctPricesPerHour: [500, 100000], distinctSearchesPerHour: [30, 3000], distinctPagesPerHour: [20, 1000],
   concurrentRequests: [2, 50], requestTimeoutSeconds: [5, 120], maximumResponseBytes: [262144, 16777216],
-  restrictionAfterViolations: [5, 30], restrictionSeconds: [900, 86400], retentionDays: [7, 365], companyCatalogueMultiplier: [1, 20],
+  restrictionAfterViolations: [5, 30], restrictionSeconds: [900, 86400], retentionDays: [10, 10], companyCatalogueMultiplier: [1, 20],
+  enforcementMode: [0, 2], incidentGroupingSeconds: [300, 86400], warningPeriodDays: [1, 30], warningLimit: [3, 10],
+  temporaryRestrictionSeconds: [60, 86400], riskObserveThreshold: [10, 49], riskInvestigateThreshold: [25, 69],
+  riskHighThreshold: [50, 84], riskCriticalThreshold: [70, 100], detectionWindowSeconds: [60, 3600],
+  lookupRequestsPerMinute: [30, 1000], sequentialLookupThreshold: [20, 200], uniqueLookupThreshold: [50, 1000],
+  denialThreshold: [5, 100], bulkPageAllowance: [100, 1000], alertMinimumSeverity: [0, 3],
 });
 export function validateSecurityPolicy(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) return false;
@@ -40,10 +53,12 @@ export function requestSubjects(req, additional = []) {
 }
 export function securityContext(req = {}) {
   const token = readSessionToken(req);
+  const network = clientNetwork(req);
   return {
     subjectKey: subjectKeyOf(req.user), userId: req.user?.id || null, userType: req.user?.userType || null,
     username: String(req.user?.name || '').slice(0, 160) || null, shopId: req.user?.shopId || null,
-    sourceIp: isIP(req.ip || '') ? req.ip : null, ipHash: req.ip ? securityHash(req.ip) : null,
+    sourceIp: network.sourceIp, ipHash: network.ipHash,
+    accountRole: verifiedAccountRole(req.user), networkLabel: network.networkLabel, networkKind: network.networkKind,
     sessionHash: token ? securityHash(token) : null,
     // Path templates avoid storing access tokens, raw searches or identifiers in URLs.
     endpoint: `${req.baseUrl || ''}${typeof req.route?.path === 'string' ? req.route.path : String(req.path || '').replace(/(?:[a-z0-9_-]{20,}|\d{6,})/gi, ':resource')}`.slice(0, 240),
@@ -131,6 +146,13 @@ export async function securityPolicy(db = securityDb) {
   return values;
 }
 export async function recordSecurityEvent(req, details, db = securityDb) {
+  // Controllers already identify failed credentials; the response observer must
+  // not double count the same failure. A mistyped password is ordinary activity.
+  if (details.rule === 'AUTH_FAILURE') {
+    req.securityDenialRecorded = true;
+    const context = { ...securityContext(req), ...(validSecuritySubject(details.subjectKey) && { subjectKey: details.subjectKey }) };
+    return observeSecurityActivity(context, { workflow: 'authentication', status: 401, authenticationFailure: true }, await securityPolicy(db), db);
+  }
   const data = {
     ...securityContext(req), category: SECURITY_CATEGORIES.includes(details.category) ? details.category : 'authorization',
     severity: SECURITY_SEVERITIES.includes(details.severity) ? details.severity : 'medium',
@@ -139,7 +161,8 @@ export async function recordSecurityEvent(req, details, db = securityDb) {
     ...(validSecuritySubject(details.subjectKey) && { subjectKey: details.subjectKey }),
     riskScore: Math.min(100, Math.max(0, Number(details.riskScore) || 0)), restrictionId: details.restrictionId || null,
   };
-  const event = await db.securityEvent.create({ data });
+  const { aggregateSecurityIncident } = await import('./securityIncidents.js');
+  const event = await aggregateSecurityIncident(securityContext(req), { ...data, verified: details.verified === true, signals: details.signals || [], candidateKey: details.candidateKey }, db);
   // Existing Socket.IO admin rooms are assigned only by verified principals.
   // Event payload is intentionally minimal; the dashboard fetches private details.
   if (req?.io) req.io.to('security_admins').emit('security_event', { id: event.id, category: event.category, severity: event.severity, createdAt: event.createdAt });
@@ -173,21 +196,9 @@ export async function setAutomaticRestriction(req, { subjectKey = subjectKeyOf(r
   });
 }
 export async function recordBudgetViolation(req, quota, { scope = 'catalogue', extraction = false, policy = SECURITY_DEFAULTS, budgets = securityBudgets, db = securityDb } = {}) {
-  // Office/NAT traffic must not accumulate strikes against an individual account.
-  const subject = quota.rule === 'ip-requests'
-    ? await securityBudgetIdentity(`ip:${req.ip}`, db)
-    : req.securityBudgetIdentity || await securityBudgetIdentity(subjectKeyOf(req.user) || `ip:${req.ip}`, db);
-  const strikes = await budgets.consume(subject, `violations:${scope}`, { limit: 100000, seconds: 900 });
-  const restrict = quota.rule !== 'ip-requests' && !!subjectKeyOf(req.user) && strikes.count >= policy.restrictionAfterViolations && (extraction || quota.count > quota.limit * 3);
-  const evidence = { count: quota.count, limitWindowSeconds: quota.retryAfter, violations: strikes.count, resourceSamples: quota.resourceSamples || [] };
-  const rule = quota.rule || 'REQUEST_BUDGET';
-  if (restrict) {
-    const restriction = await setAutomaticRestriction(req, { scope, seconds: policy.restrictionSeconds, rule, reason: 'Repeated excessive access to protected resources', evidence }, db);
-    return { restriction, retryAfter: Math.max(1, Math.ceil((+restriction.until - Date.now()) / 1000)) };
-  }
-  // Record the first and every eighth subsequent hit, limiting logging write amplification.
-  if (strikes.count === 1 || strikes.count % 8 === 0) await recordSecurityEvent(req, { category: extraction ? 'scraping' : 'rate_limit', severity: extraction ? 'high' : 'medium', rule, reason: extraction ? 'Distinct resource retrieval budget exceeded' : 'Request budget exceeded', action: 'throttled', riskScore: Math.min(80, 10 + strikes.count * 5), evidence }, db);
-  return { retryAfter: Math.min(quota.retryAfter || 900, Math.max(30, 15 * 2 ** Math.min(strikes.count, 6))) };
+  // A capacity ceiling is not proof of abuse. Never turn HTTP retries into
+  // account strikes or scraping incidents; contextual observation handles abuse.
+  return { retryAfter: Math.max(1, Math.min(quota.retryAfter || 60, 900)) };
 }
 
 export function securityAuditKey() {
@@ -228,9 +239,7 @@ export async function securityAdminAudit(tx, req, action, reason, details = {}) 
   return tx.securityAdminAudit.create({ data: { ...payload, createdAt: new Date(payload.createdAt), previousHash, hash } });
 }
 export async function pruneSecurityEvents(db = securityDb) {
-  const policy = await securityPolicy(db);
-  const before = new Date(Date.now() - policy.retentionDays * 86400000);
-  // Administrative audit hashes are deliberately retained; export/archive policy
-  // is an operator responsibility. Event review information is in that audit log.
-  return db.securityEvent.deleteMany({ where: { createdAt: { lt: before } } });
+  const before = new Date(Date.now() - 10 * 86400000);
+  const rows = await db.securityEvent.findMany({ where: { createdAt: { lte: before } }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true } });
+  return rows.length ? db.securityEvent.deleteMany({ where: { id: { in: rows.map(row => row.id) }, createdAt: { lte: before } } }) : { count: 0 };
 }

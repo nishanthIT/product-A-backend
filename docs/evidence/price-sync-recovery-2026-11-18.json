@@ -1,0 +1,127 @@
+{
+  "verifiedAt": "2026-11-18T18:10:52.984138+00:00",
+  "focusedTests": 48,
+  "existingRegressionTests": 32,
+  "fullRunRecovery": {
+    "runId": "2026-11-18T17-46-31-790Z-65114e09-30e2-443a-b6db-cb3e1fd11b08",
+    "status": "interrupted",
+    "catalogue": {
+      "rowsScanned": 67531,
+      "validUniqueBarcodes": 62874,
+      "invalidBarcodes": 4483,
+      "ambiguousBarcodes": 87,
+      "duplicateBarcodes": 87
+    },
+    "apiRequests": 186,
+    "legacyDeferredEvents": 12358,
+    "remainingSupplierChecks": 314190,
+    "totals": {
+      "processed": 187,
+      "fetched": 0,
+      "updated": 0,
+      "unchanged": 0,
+      "associationsCreated": 0,
+      "unitPricesCreated": 0,
+      "unitPricesUpdated": 0,
+      "unitPricesUnchanged": 0,
+      "quantityPricesUpdated": 0,
+      "quantityPricesCreated": 0,
+      "quantityPricesUnchanged": 0,
+      "priceChanges": 0,
+      "historyEntries": 0,
+      "notFound": 180,
+      "skipped": 0,
+      "failures": 7,
+      "authBlocked": 7
+    }
+  },
+  "liveDryRun": {
+    "runId": "2026-11-18T18-09-04-577Z-ad191746-0a08-4ffe-a73a-8b66d9a4fadf",
+    "status": "paused_auth",
+    "apiRequests": 0,
+    "pause": {
+      "reason": "AUTH_REQUIRED",
+      "supplier": "dhamecha"
+    },
+    "totals": {
+      "processed": 1,
+      "fetched": 0,
+      "updated": 0,
+      "unchanged": 0,
+      "associationsCreated": 0,
+      "unitPricesCreated": 0,
+      "unitPricesUpdated": 0,
+      "unitPricesUnchanged": 0,
+      "quantityPricesUpdated": 0,
+      "quantityPricesCreated": 0,
+      "quantityPricesUnchanged": 0,
+      "priceChanges": 0,
+      "historyEntries": 0,
+      "notFound": 0,
+      "skipped": 0,
+      "failures": 1,
+      "authBlocked": 1
+    }
+  },
+  "observedLoginMessage": "Wrong username or password.",
+  "observedRateLimit": false,
+  "liveProductRequestsDuringFix": 0,
+  "databaseWritesDuringFix": 0,
+  "originalFullRunResumed": true,
+  "resumeCommand": "npm run sync:prices -- --all --resume",
+  "remainingBlocker": null,
+  "authenticationFollowup": {
+    "verifiedAt": "2026-11-18T18:20:59.090228+00:00",
+    "dryRun": {
+      "runId": "2026-11-18T18-20-02-699Z-a4121f2c-e2d6-420a-8d47-c0746b5e9892",
+      "status": "completed",
+      "apiRequests": 5,
+      "totals": {
+        "processed": 5,
+        "fetched": 5,
+        "updated": 0,
+        "unchanged": 4,
+        "associationsCreated": 0,
+        "unitPricesCreated": 0,
+        "unitPricesUpdated": 0,
+        "unitPricesUnchanged": 4,
+        "quantityPricesUpdated": 0,
+        "quantityPricesCreated": 0,
+        "quantityPricesUnchanged": 4,
+        "priceChanges": 0,
+        "historyEntries": 0,
+        "notFound": 0,
+        "skipped": 1,
+        "failures": 0,
+        "authBlocked": 0
+      }
+    },
+    "fullRunResumedAt": "2026-11-18T18:20:26.218514+00:00",
+    "fullRun": {
+      "runId": "2026-11-18T17-46-31-790Z-65114e09-30e2-443a-b6db-cb3e1fd11b08",
+      "status": "running",
+      "reportedAt": "2026-11-18T18:21:27.298Z",
+      "apiRequests": 215,
+      "remainingSupplierChecks": 314162,
+      "totals": {
+        "processed": 208,
+        "fetched": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "associationsCreated": 0,
+        "unitPricesCreated": 0,
+        "unitPricesUpdated": 0,
+        "unitPricesUnchanged": 0,
+        "quantityPricesUpdated": 0,
+        "quantityPricesCreated": 0,
+        "quantityPricesUnchanged": 0,
+        "priceChanges": 0,
+        "historyEntries": 0,
+        "notFound": 208,
+        "skipped": 0,
+        "failures": 0,
+        "authBlocked": 0
+      }
+    }
+  }
+}

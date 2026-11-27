@@ -9,6 +9,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Server } from 'socket.io';
 import { initRealtimeAdapter } from '../src/realtime/redisAdapter.js';
+import { setRealtimeServer, evictCatalogueSubscriptions } from '../src/services/realtime.js';
 
 const waitFor = async predicate => {
   for (let i = 0; i < 200; i++) { if (await predicate()) return; await delay(15); }
@@ -41,7 +42,7 @@ test('two Socket.IO instances share user-room events and authorized remote-socke
       const adapter = await initRealtimeAdapter(io, { url: `redis://127.0.0.1:${port}`, key: `test:${port}` });
       adapters.push(adapter); servers.push({ io, http });
       io.on('connection', socket => {
-        socket.join('user_EMPLOYEE_123'); socket.join('chat_test');
+        socket.join('user_EMPLOYEE_123'); socket.join('chat_test'); socket.join('shop_test_lists');
         socket.on('ready', ack => ack());
       });
       await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
@@ -64,7 +65,13 @@ test('two Socket.IO instances share user-room events and authorized remote-socke
     await waitFor(async () => (await servers[0].io.in('chat_test').fetchSockets()).length === 1);
     servers[0].io.to('user_EMPLOYEE_123').emit('chats_changed', { chatId: 'test', reason: 'read' });
     await waitFor(() => clients.every(client => client.events.some(event => event.event === 'chats_changed')));
+    setRealtimeServer(servers[0].io);
+    await evictCatalogueSubscriptions('EMPLOYEE:123');
+    await waitFor(async () => (await servers[0].io.in('shop_test_lists').fetchSockets()).length === 0);
+    assert.equal((await servers[0].io.in('user_EMPLOYEE_123').fetchSockets()).length, 2, 'catalogue enforcement preserves account sockets on both replicas');
+    assert.equal((await servers[0].io.in('chat_test').fetchSockets()).length, 1, 'catalogue eviction leaves existing chat membership unchanged');
   } finally {
+    setRealtimeServer(null);
     clients.forEach(client => client.disconnect());
     for (const { io } of servers) await new Promise(resolve => io.close(resolve));
     await Promise.all(adapters.map(adapter => adapter.close()));

@@ -16,6 +16,7 @@ const isAuthenticated = async (req, res, next) => {
   try {
     decoded = await verifySessionToken(token);
   } catch (error) {
+    req.securityAuthenticationFailure = isInvalidSession(error) && error.name !== 'TokenExpiredError';
     if (!isInvalidSession(error)) console.error('Session token lookup failed', serviceError(error));
     return isInvalidSession(error)
       ? res.status(401).json({ error: 'Invalid or expired token' })
@@ -28,9 +29,14 @@ const isAuthenticated = async (req, res, next) => {
       return res.status(result.status).json({ error: result.error, code: result.code });
     }
     req.user = result.user;
-    const catalogueLookup = req.method === 'GET' && /^\/api\/(?:products(?:\/|$)|getProductBy(?:Id|Barcode)\/|filterProducts(?:\/|$)|productFilters(?:\/|$))/.test(String(req.originalUrl || '').split('?')[0]);
-    if (catalogueLookup && !req.user.shopId && req.user.userType !== 'ADMIN'
+    const requestPath = String(req.originalUrl || '').split('?')[0];
+    const catalogueLookup = req.method === 'GET' && /^\/api\/(?:products(?:\/|$)|getProductBy(?:Id|Barcode)\/|filterProducts(?:\/|$)|productFilters(?:\/|$))/.test(requestPath);
+    // Reviewers need the existing queue and category choices, without general catalogue access.
+    const newProductReview = /^\/api\/(?:products\/pending-submissions|productFilters)\/?$/.test(requestPath)
+      && hasCompanyPermission(req.user, 'new_products.manage');
+    if (catalogueLookup && !newProductReview && !req.user.shopId && req.user.userType !== 'ADMIN'
         && !['catalog.read', 'catalog.write', 'shops.manage'].some(permission => hasCompanyPermission(req.user, permission))) {
+      req.securityAuthorizationDenied = true;
       return res.status(403).json({ error: 'Catalogue access requires an active shop or company permission' });
     }
     return protectAuthenticatedRequest(req, res, next);
@@ -51,6 +57,12 @@ const isAdmin = (req, res, next) => {
 const requireCompanyPermission = (...permissions) => (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Authentication required' });
   if (permissions.every((p) => hasCompanyPermission(req.user, p))) return next();
+  return res.status(403).json({ error: 'Company staff permission required', code: 'COMPANY_PERMISSION_REQUIRED' });
+};
+
+const requireAnyCompanyPermission = (...permissions) => (req, res, next) => {
+  if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+  if (permissions.some((p) => hasCompanyPermission(req.user, p))) return next();
   return res.status(403).json({ error: 'Company staff permission required', code: 'COMPANY_PERMISSION_REQUIRED' });
 };
 
@@ -89,6 +101,7 @@ export {
   isAuthenticated,
   isAdmin,
   requireCompanyPermission,
+  requireAnyCompanyPermission,
   requireCompanyStaff,
   requireShopMembershipForEmployees,
   requireShopFeature,

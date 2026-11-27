@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 import { jwtSecret, validateSessionClaims } from './sessionSecurity.js';
 
-const prisma = new PrismaClient();
 const digest = (token) => crypto.createHash('sha256').update(token).digest('hex');
 export class InvalidSessionError extends Error {}
 export const isInvalidSession = error => error instanceof InvalidSessionError || error instanceof jwt.JsonWebTokenError;

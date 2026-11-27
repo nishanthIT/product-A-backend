@@ -17,3 +17,24 @@ export function emitToUser(io, userType, userId, event, payload) {
 export function disconnectUser(userType, userId) {
   ioInstance?.in(userRoom(userType, userId)).disconnectSockets(true);
 }
+
+/** Remove protected catalogue subscriptions on every adapter-connected replica. */
+export async function evictCatalogueSubscriptions(subjectKey) {
+  if (!ioInstance || !/^(CUSTOMER|EMPLOYEE):[1-9]\d*$/.test(subjectKey || '')) return;
+  const [userType, userId] = subjectKey.split(':');
+  try {
+    const sockets = await ioInstance.in(userRoom(userType, userId)).fetchSockets();
+    await Promise.all(sockets.flatMap(socket => [...socket.rooms]
+      .filter(room => /^shop_.+_lists$/.test(room))
+      .map(room => socket.leave(room))));
+  } catch {
+    // Preserve the committed block and use the adapter's broadcast disconnect
+    // as a fallback if fetching remote subscriptions failed. Chat can reconnect.
+    console.error('Catalogue subscription eviction failed; disconnecting account sockets');
+    disconnectUser(userType, userId);
+  }
+}
+
+export function emitSecurityIncident(incident) {
+  ioInstance?.to('security_admins').emit('security_incident', { id: incident.id, category: incident.category, severity: incident.severity });
+}

@@ -1,7 +1,7 @@
 import { safeLogger } from './safeLogger.js';
 const securityLog = safeLogger('services/productSearchService.js');
 import { barcodeAliases } from './productBarcodes.js';
-import { PrismaClient } from '@prisma/client';
+import prisma from '../lib/prisma.js';
 
 /*
  * Ranked product search shared by every product search endpoint.
@@ -457,7 +457,6 @@ function scoreDoc(doc, query, interpretations, exactCode, partialCode) {
  * Shared catalogue index (loaded once, refreshed in the background, patched on writes).
  * ------------------------------------------------------------------------------------- */
 
-const prisma = new PrismaClient();
 const INDEX_TTL_MS = 30 * 60 * 1000;
 const FALLBACK_CANDIDATE_LIMIT = 3000;
 const INDEX_SELECT = { id: true, title: true, barcode: true, caseBarcode: true, packagingConfigurations: { select: { caseBarcode: true } } };

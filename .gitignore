@@ -28,3 +28,6 @@ Archive/
 *.pem
 *.key
 credentials.json
+.private-supplier-scrapes/
+.price-sync/
+.private-backups/

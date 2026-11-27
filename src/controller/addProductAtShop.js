@@ -1,3 +1,4 @@
+import { assertPendingProductPermission } from '../services/newProductPermissions.js';
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('controller/addProductAtShop.js');
 import sharp from 'sharp';
@@ -475,6 +476,12 @@ const addProductAtShopifExistAtProduct = async (req, res) => {
       return res.status(404).json({
         error: "Product not found in Products database."
       });
+    }
+    try {
+      assertPendingProductPermission(req.user, product);
+    } catch (error) {
+      if (req.file && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
     }
     
     // Handle image upload with background removal

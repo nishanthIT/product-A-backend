@@ -9,6 +9,8 @@ export function serviceError(error) {
     table: error?.meta?.table,
     column: error?.meta?.column,
     action: ['P2021', 'P2022', '42P01', '42703'].includes(error?.meta?.code || error?.code)
-      ? 'Apply pending Prisma migrations and regenerate the client before restarting.' : undefined,
+      ? ['SecurityIncident', 'SecurityAccountState', 'SecurityCandidate'].includes(error?.meta?.table)
+        ? 'Run npm run security:migrate to preview, then npm run security:migrate -- --apply and npx prisma generate before restarting.'
+        : 'Apply pending Prisma migrations and regenerate the client before restarting.' : undefined,
   };
 }

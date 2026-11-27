@@ -108,7 +108,7 @@ const getPackOptions = async (req, res) => {
 
     const options = variants
       .map((variant) => {
-        const prices = variant.shops.map((s) => getEffectivePrice(s));
+        const prices = variant.shops.map((s) => getEffectivePrice(s)).filter(p => p.price !== null && p.unitPrice > 0);
         const best = prices.length
           ? prices.reduce((min, p) => (p.unitPrice < min.unitPrice ? p : min))
           : null;

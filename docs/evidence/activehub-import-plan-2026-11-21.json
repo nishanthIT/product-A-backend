@@ -1,0 +1,17 @@
+{
+  "id": "1e7c4158-a1f3-421f-842e-fe3d09348d74",
+  "preparedAt": "2026-11-21T11:07:46.670Z",
+  "summary": {
+    "total": 13706,
+    "synced": 0,
+    "blocked": 748,
+    "changed": 12958,
+    "eligible": 12958,
+    "newTiers": 139,
+    "unchanged": 0,
+    "newProducts": 6811,
+    "newPackaging": 9100,
+    "newAssociations": 12819,
+    "caseBarcodeUpdates": 0
+  }
+}

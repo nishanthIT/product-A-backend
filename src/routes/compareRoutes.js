@@ -1,6 +1,7 @@
 import { safeLogger } from '../services/safeLogger.js';
 const securityLog = safeLogger('routes/compareRoutes.js');
-import { getEffectivePrice } from '../services/supplierPricing.js';
+import { getEffectivePrice, positivePrice, retailTierFields } from '../services/supplierPricing.js';
+import { database as supplierDatabase } from '../services/supplierScraping/store.js';
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import { isAuthenticated } from '../middleware/authware.js';
@@ -86,10 +87,11 @@ export async function getProductComparison(req, res) {
         offerExpiryDate: pas.offerExpiryDate,
         hasActiveOffer,
         effectivePrice,
-        priceTiers: pas.priceTiers.map((t) => ({
+        priceTiers: pas.priceTiers.filter(t => positivePrice(t.price) !== null).map((t) => ({
           packagingId: t.packagingId,
           quantity: t.quantity,
           price: num(t.price),
+          ...retailTierFields(t),
         })),
       };
     });
@@ -129,6 +131,15 @@ export async function getProductComparison(req, res) {
     res.status(500).json({ error: 'Failed to load comparison data' });
   }
 }
+router.get('/pricing-revision', authenticateToken, async (_req,res) => {
+  try {
+    const row=(await supplierDatabase().query(`SELECT COALESCE(max(id),0)::text revision FROM "SupplierPriceOutbox" WHERE status='PUBLISHED'`)).rows[0];
+    res.set('Cache-Control','no-store').json(row);
+  } catch(error) {
+    if(error.code==='42P01') return res.json({revision:'0'}); // additive rollout before migration
+    res.status(503).json({error:'Price refresh is temporarily unavailable.'});
+  }
+});
 router.get('/:id/compare', authenticateToken, getProductComparison);
 
 export default router;

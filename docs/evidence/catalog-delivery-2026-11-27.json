@@ -1,0 +1,32 @@
+{
+  "verifiedAt": "2026-11-27T05:48:45.827Z",
+  "environment": "host SQLite using the live read-only catalog service; not a phone measurement",
+  "pages": [
+    {
+      "changes": 250,
+      "nextCursor": "250",
+      "hasMore": true,
+      "serviceMs": 4944,
+      "saveMs": 59
+    },
+    {
+      "changes": 250,
+      "nextCursor": "500",
+      "hasMore": true,
+      "serviceMs": 1784,
+      "saveMs": 34
+    }
+  ],
+  "storage": {
+    "products": 500,
+    "tombstones": 0
+  },
+  "complete": false,
+  "reopenedOffline": {
+    "lookups": 20,
+    "remoteCalls": 0,
+    "p95Ms": 0.274,
+    "searchFound": true
+  },
+  "identityOnly": true
+}

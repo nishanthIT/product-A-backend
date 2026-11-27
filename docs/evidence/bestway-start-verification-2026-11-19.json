@@ -1,0 +1,64 @@
+{
+  "checkedAt": "2026-11-19T17:17:53.235Z",
+  "supplier": "BESTWAY",
+  "jobId": "91879887-228f-4707-a368-1dd416fe061c",
+  "status": "STOPPED",
+  "progress": {
+    "page": 1,
+    "total": null,
+    "failed": 0,
+    "percent": null,
+    "success": 2,
+    "etaSeconds": null
+  },
+  "observations": [
+    {
+      "barcode": "5000221604846",
+      "title": "Mr Kipling Christmas Deep Filled Mince Pies 6 Pack",
+      "packLabel": "6pk \u00d7 1",
+      "regularPrice": null,
+      "promotionPrice": null,
+      "effectivePrice": "1.55",
+      "status": "BLOCKED",
+      "reasons": [
+        "unmatched_supplier_product"
+      ]
+    },
+    {
+      "barcode": "5027952014966",
+      "title": "Baker Street Sliced White 550g",
+      "packLabel": "550g \u00d7 1",
+      "regularPrice": null,
+      "promotionPrice": null,
+      "effectivePrice": "1.75",
+      "status": "ELIGIBLE",
+      "reasons": []
+    }
+  ],
+  "historyEntriesPublishedByJob": 0,
+  "activeBestwayJobs": 0,
+  "fullCatalogueCompleted": false,
+  "matchedProductProbe": {
+    "sku": "788117-1",
+    "barcode": "7622201694777",
+    "title": "Philadelphia Garlic & Herbs Soft Cream Cheese 165g",
+    "pack": "165g \u00d7 1",
+    "currentPrice": "1.95",
+    "originalPrice": null,
+    "depot": "810"
+  },
+  "checks": {
+    "backendTests": 38,
+    "pythonSessionTests": 7,
+    "postgresIntegrationTests": 7,
+    "chromiumWorkflow": "passed",
+    "adminProductionBuild": "passed"
+  },
+  "runtime": {
+    "accountScopeConfigured": true,
+    "authentication": "verified",
+    "worker": "supervised separate process"
+  },
+  "localApiHealth": "healthy",
+  "workerProcessCount": 1
+}

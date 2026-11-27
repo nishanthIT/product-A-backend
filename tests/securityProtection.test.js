@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { getPrisma, resetDatabase, seedBase, startApp, createCompanyStaff } from './helpers/harness.js';
+import { SecurityCapacityStore, securityCapacity } from '../src/services/securityCapacity.js';
 import { DatabaseCache } from '../src/services/databaseCache.js';
 import { RedisService } from '../src/services/redisService.js';
 import {
@@ -91,37 +92,43 @@ test('failed distinct-record admissions remain denied on retry while previously 
   assert.equal((await budgets.consume(id, 'products', { limit: 2, resources: ['one'] })).allowed, true);
 });
 
-test('response budgets stop catalogue extraction before data leaves the server, then temporarily restrict sustained abuse', async () => {
-  await withPolicy({ distinctProductsPerHour: 100, distinctProductsPerDay: 200, restrictionAfterViolations: 5 });
-  const user = subject(9002), req = () => reqOf(user);
-  const products = Array.from({ length: 100 }, (_, index) => ({ id: `protected-${index}`, title: `Product ${index}` }));
-  assert.equal((await protectedResponse(req(), { products })).statusCode, 200);
-  const denied = await protectedResponse(req(), { products: [{ id: 'never-disclosed', title: 'Protected business data' }] });
-  assert.equal(denied.statusCode, 429); assert.ok(+denied.headers['retry-after'] > 0);
-  assert.ok(!JSON.stringify(denied.body).includes('never-disclosed'));
-  assert.equal((await protectedResponse(req(), { products: [products[0]] })).statusCode, 200, 'ordinary reread must remain usable');
-  let response;
-  for (let i = 0; i < 4; i++) response = await protectedResponse(req(), { products: [{ id: `additional-${i}`, title: 'More protected data' }] });
-  assert.equal(response.statusCode, 403); assert.equal(response.body.code, 'TEMPORARILY_RESTRICTED');
-  const restriction = await activeSecurityRestriction(req(), 'catalogue', [], db);
-  assert.ok(+restriction.until > Date.now() + 3 * 3600000);
-  assert.equal((await protectedResponse(req(), { products: [] })).statusCode, 403);
-  assert.equal((await protectedResponse(reqOf(user, { originalUrl: '/api/shop/my-shop' }))).statusCode, 200, 'catalogue restriction must not suspend unrelated shop workflows');
-  const event = await db.securityEvent.findFirst({ where: { restrictionId: restriction.id } });
-  assert.equal(event.category, 'scraping'); assert.equal(event.action, 'restricted');
-  assert.ok(!JSON.stringify(event).includes('additional-'));
+test('authorized bulk catalogue responses never consume distinct-record quotas or produce strikes', async () => {
+  await withPolicy({ distinctProductsPerHour: 100, distinctProductsPerDay: 200 });
+  const user = subject(9002), products = Array.from({ length: 2000 }, (_, index) => ({ id: `protected-${index}`, title: `Product ${index}` }));
+  for (let page = 0; page < 10; page++) assert.equal((await protectedResponse(reqOf(user), { products })).statusCode, 200);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(await db.securityEvent.count({ where: { subjectKey: 'CUSTOMER:9002' } }), 0);
+  assert.equal(await activeSecurityRestriction(reqOf(user), 'catalogue', [], db), null);
   await db.securityPolicy.deleteMany();
+});
+
+test('persistent catalogue blocks cover shop list aliases and cannot be bypassed with multipart headers', async () => {
+  const target = `CUSTOMER:${seed.a.owner.id}`;
+  assert.equal((await app.request('GET', '/shop/all-lists', { token: ownerToken })).status, 200);
+  await db.securityAccountState.create({ data: { subjectKey: target, accountRole: 'External Customer', warningIncidentIds: [], blockedAt: new Date(), blockReason: 'Reviewed catalogue extraction' } });
+  try {
+    for (const [method, path] of [['GET', '/shop/all-lists'], ['GET', '/SHOP/ALL-LISTS'], ['POST', '/shop/copy-list/test-list'], ['POST', '/shop/employee-copy-list/test-list']]) {
+      const response = await app.request(method, path, { token: ownerToken, headers: { 'Content-Type': 'multipart/form-data; boundary=test' } });
+      assert.equal(response.status, 403, path);
+      assert.equal(response.body.code, 'ACCOUNT_SECURITY_BLOCKED', path);
+    }
+    assert.equal((await app.request('GET', '/shop/my-shop', { token: ownerToken })).status, 200);
+  } finally { await db.securityAccountState.delete({ where: { subjectKey: target } }); }
+  assert.equal((await app.request('GET', '/shop/all-lists', { token: ownerToken })).status, 200);
+  for (const path of ['/api/admin/list-items', '/api/employee/list-item-updates']) {
+    assert.equal(securityScope(reqOf(undefined, { originalUrl: path })), 'catalogue');
+  }
 });
 
 test('account and IP budgets remain independent; shared-IP overages never automatically suspend an account', async () => {
   await withPolicy({ accountRequestsPerMinute: 30 });
-  const budgets = new SecurityBudgetStore({ store: new DatabaseCache(db), redis: null });
-  const user = subject(9003), identity = await securityBudgetIdentity('CUSTOMER:9003', db);
+  const budgets = new SecurityCapacityStore({ redis: null });
+  const user = subject(9003), identity = 'CUSTOMER:9003';
   await budgets.consume(identity, 'account-requests', { limit: 30, amount: 30 });
-  for (const ip of ['192.0.2.10', '198.51.100.20']) assert.equal((await protectedResponse(reqOf(user, { ip, originalUrl: '/api/shop/my-shop' }))).statusCode, 429);
+  for (const ip of ['192.0.2.10', '198.51.100.20']) assert.equal((await protectedResponse(reqOf(user, { ip, originalUrl: '/api/shop/my-shop' }), { ok: true }, { budgets })).statusCode, 429);
   const peer = subject(9004), ip = '203.0.113.22';
-  await budgets.consume(await securityBudgetIdentity(`ip:${ip}`, db), 'ip-requests', { limit: SECURITY_DEFAULTS.ipRequestsPerMinute, amount: 6000 });
-  for (let i = 0; i < 9; i++) assert.equal((await protectedResponse(reqOf(peer, { ip, originalUrl: '/api/shop/my-shop' }))).statusCode, 429);
+  await budgets.consume(`ip:${ip}`, 'ip-requests', { limit: SECURITY_DEFAULTS.ipRequestsPerMinute, amount: 6000 });
+  for (let i = 0; i < 9; i++) assert.equal((await protectedResponse(reqOf(peer, { ip, originalUrl: '/api/shop/my-shop' }), { ok: true }, { budgets })).statusCode, 429);
   assert.equal(await activeSecurityRestriction(reqOf(peer, { ip }), 'account', [], db), null);
   await db.securityPolicy.deleteMany();
 });
@@ -129,10 +136,13 @@ test('account and IP budgets remain independent; shared-IP overages never automa
 test('multipart uploads have their own quota before any handler runs and database outages fail closed', async () => {
   const user = subject(9005), request = reqOf(user, { originalUrl: '/api/incidents', method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=example' } });
   assert.equal(securityScope(request), 'upload');
-  const budgets = new SecurityBudgetStore({ store: new DatabaseCache(db), redis: null });
-  const identity = await securityBudgetIdentity('CUSTOMER:9005', db);
+  const budgets = new SecurityCapacityStore({ redis: null });
+  const identity = 'CUSTOMER:9005';
   await budgets.consume(identity, 'upload-requests', { limit: 120, seconds: 3600, amount: 120 });
-  assert.equal((await protectedResponse(request, { stored: 'must not run' })).statusCode, 429);
+  assert.equal((await protectedResponse(request, { stored: 'must not run' }, { budgets })).statusCode, 429);
+  const catalogueUpload = reqOf(user, { originalUrl: '/api/addProductAtShop', method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=example' } });
+  assert.equal(securityScope(catalogueUpload), 'catalogue');
+  assert.equal((await protectedResponse(catalogueUpload, { stored: 'must not run' }, { budgets })).statusCode, 429, 'catalogue uploads retain their upload quota');
   const offlineDb = { securityRestriction: { findFirst: async () => null }, securityPolicy: { findUnique: async () => { throw new Error('offline'); } } };
   const failure = await protectedResponse(reqOf(subject(9006)), { secret: 'must not leave server' }, { db: offlineDb, budgets });
   assert.equal(failure.statusCode, 503); assert.ok(!JSON.stringify(failure.body).includes('must not leave'));
@@ -161,8 +171,8 @@ test('manual block, immediate unblock, expiry, scope and expiring exceptions are
   const exception = await app.request('POST', '/admin/security/exceptions', { token: adminToken, headers, body: { subjectKey: target, scope: 'catalogue', minutes: 5, reason: 'Scheduled approved inventory check' } });
   assert.equal(exception.status, 201); assert.ok(+new Date(exception.body.until) <= Date.now() + 301000);
   assert.equal((await app.request('POST', '/admin/security/exceptions', { token: adminToken, headers, body: { subjectKey: target, scope: 'account', minutes: 5, reason: 'Disallowed broad exception' } })).status, 400);
-  const budgets = new SecurityBudgetStore({ store: new DatabaseCache(db), redis: null });
-  const identity = await securityBudgetIdentity(target, db);
+  const budgets = securityCapacity;
+  const identity = target;
   await budgets.consume(identity, 'catalogue-requests', { limit: 120, amount: 120 });
   assert.equal((await app.request('GET', `/products/${seed.product.id}`, { token: ownerToken })).status, 200, 'explicit scoped exception bypasses only catalogue quota');
   await db.securityException.update({ where: { id: exception.body.id }, data: { until: new Date(Date.now() - 1) } });
@@ -219,20 +229,20 @@ test('nested comparison and list responses enumerate actual product and supplier
 
 
 test('public API requests enforce shared-IP budgets and restrictions without double charging authenticated requests', async () => {
-  const ip = '198.51.100.77', budgets = new SecurityBudgetStore({ store: new DatabaseCache(db), redis: null });
+  const ip = '198.51.100.77', budgets = new SecurityCapacityStore({ redis: null });
   const request = reqOf(subject(9020), { user: undefined, ip, originalUrl: '/api/news', headers: {} });
-  const identity = await securityBudgetIdentity(`ip:${ip}`, db);
-  const first = await protectedResponse(request, { news: [] }, { publicOnly: true });
+  const identity = `ip:${ip}`;
+  const first = await protectedResponse(request, { news: [] }, { publicOnly: true, budgets });
   assert.equal(first.statusCode, 200); assert.equal(request.securityIpChecked, ip);
   request.user = subject(9020);
-  assert.equal((await protectedResponse(request, { ok: true })).statusCode, 200);
+  assert.equal((await protectedResponse(request, { ok: true }, { budgets })).statusCode, 200);
   const count = await budgets.consume(identity, 'ip-requests', { limit: SECURITY_DEFAULTS.ipRequestsPerMinute });
   assert.equal(count.count, 2, 'public + authenticated chain charges the IP exactly once');
   await budgets.consume(identity, 'ip-requests', { limit: SECURITY_DEFAULTS.ipRequestsPerMinute, amount: SECURITY_DEFAULTS.ipRequestsPerMinute });
-  assert.equal((await protectedResponse({ ...request, user: undefined }, {}, { publicOnly: true })).statusCode, 429);
+  assert.equal((await protectedResponse({ ...request, user: undefined }, {}, { publicOnly: true, budgets })).statusCode, 429);
   await db.securityRestriction.create({ data: { subjectKey: `ip:${ip}`, scope: 'account', until: new Date(Date.now() + 60000), reason: 'Manual reviewed source restriction', source: 'manual' } });
-  assert.equal((await protectedResponse({ ...request, user: undefined }, {}, { publicOnly: true })).statusCode, 403);
-  assert.equal((await protectedResponse({ ...request, originalUrl: '/api/health', user: undefined }, {}, { publicOnly: true })).statusCode, 200);
+  assert.equal((await protectedResponse({ ...request, user: undefined }, {}, { publicOnly: true, budgets })).statusCode, 403);
+  assert.equal((await protectedResponse({ ...request, originalUrl: '/api/health', user: undefined }, {}, { publicOnly: true, budgets })).statusCode, 200);
 });
 
 test('non-catalogue authenticated responses are size bounded before sending data', async () => {
@@ -241,6 +251,6 @@ test('non-catalogue authenticated responses are size bounded before sending data
   const response = await protectedResponse(request, { privateHistory: 'x'.repeat(300000) });
   assert.equal(response.statusCode, 413);
   assert.ok(!JSON.stringify(response.body).includes('privateHistory'));
-  assert.equal((await db.securityEvent.findFirst({ where: { subjectKey: 'CUSTOMER:9021', rule: 'RESPONSE_SIZE' } })).category, 'availability');
+  assert.equal(await db.securityEvent.count({ where: { subjectKey: 'CUSTOMER:9021', rule: 'RESPONSE_SIZE' } }), 0, 'oversized server response must not accuse the customer');
   await db.securityPolicy.deleteMany();
 });
