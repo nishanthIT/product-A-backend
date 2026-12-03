@@ -68,7 +68,7 @@ export async function runScrape(db,job,{isStopping=()=>false,spawnChild=spec=>{
   let child,exited=false,exitCode,heartbeat;
   try {
     await fs.mkdir(jobDir,{recursive:true,mode:0o700});
-    const ready=await adapter.preflight(job.supplier);
+    const ready=await adapter.preflight(job.supplier,{fresh:true});
     if(!ready.available) throw failure(ready.prerequisite || 'Supplier prerequisites are unavailable.');
     const barcodes=job.supplier==='DHAMECHA'?(await db.query(`SELECT p.barcode FROM "Product" p JOIN "ProductAtShop" s ON s."productId"=p.id WHERE s."shopId"=$1 AND p.barcode IS NOT NULL ORDER BY (p.barcode='5010511482313') DESC,p.id`,[job.shopId])).rows.map(r=>r.barcode).filter(value=>gtin(value)):[];
     const spec=await adapter.buildCommand(job.supplier,{jobDir,resume:job.generation>1,barcodes});

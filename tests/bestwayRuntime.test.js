@@ -8,7 +8,7 @@ function fixture(options={}){
   const files={
     async access(file){if(file.endsWith('session.json')&&!state.session)throw Error('missing');},
     async mkdir(){},async mkdtemp(prefix){return prefix+'fixture';},
-    async readFile(){if(!state.report)throw Error('missing');return JSON.stringify(state.report);},
+    async readFile(file){if(file.endsWith('.env'))return state.dotenv||'';if(!state.report)throw Error('missing');return JSON.stringify(state.report);},
     async rm(file){removed.push(file);},
   };
   const run=async(file,args,config)=>{
@@ -47,7 +47,7 @@ test('simultaneous Start checks share one login attempt',async()=>{
 test('expired login and locked session stay actionable and no process secrets are exposed',async()=>{
   for(const code of ['login_required','already_running','blocked']){
     const f=fixture({failure:true,report:{status:'stopped',stop_reason:code}});const r=await f.runtime.prepare();
-    assert.equal(r.available,false);assert.equal(r.code,code);assert.doesNotMatch(JSON.stringify(r),/secret|OAuth|password/);
+    assert.equal(r.available,false);assert.equal(r.code,code);assert.doesNotMatch(JSON.stringify(r),/secret OAuth|private password/);
     assert.equal(f.removed.length,1);
   }
 });

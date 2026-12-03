@@ -17,6 +17,8 @@ class FakeDatabase {
   release() { this.events.push('release'); }
   async query(sql, args = []) {
     if (['BEGIN', 'COMMIT', 'ROLLBACK'].includes(sql)) { this.events.push(sql); return { rows: [] }; }
+    if (sql.startsWith('SELECT pg_advisory_unlock')) return { rows: [] };
+    if (sql.startsWith('SELECT pg_try_advisory_lock')) return { rows: [{ locked:true }] };
     if (sql.startsWith('SELECT pg_try_advisory_xact_lock')) return { rows: [{ locked:true }] };
     if (sql.startsWith('SELECT count(*)::int total')) {
       const rows=this.records.filter(row=>row.reviewToken===args[1]||row.status==='SYNCED');
@@ -56,7 +58,7 @@ class FakeDatabase {
   }
 }
 
-async function fixture(t, { jobs = [], prepare = async () => ({ available: true }) } = {}) {
+async function fixture(t, { jobs = [], prepare = async () => ({ available: true }), accounts } = {}) {
   const events = [], db = new FakeDatabase(events, jobs);
   const app = express(); app.use(express.json());
   // Test only the router's authorization gate. Production's parent admin
@@ -66,6 +68,7 @@ async function fixture(t, { jobs = [], prepare = async () => ({ available: true 
     next();
   });
   app.use('/scraping', createSupplierScrapingRouter({
+    ...(accounts?{accounts}:{}),
     getDatabase: () => { events.push('database'); return db; },
     check: async supplier => { events.push(`check:${supplier}`); return { available: false, prerequisite: 'Android session is offline.' }; },
     prepareDhamecha: async () => { events.push('prepare'); return prepare(); },
@@ -218,4 +221,38 @@ test('Needs attention filters pages without changing global synchronization coun
   assert.equal(all.body.total,4);assert.equal(all.body.rows.length,4);assert.equal(all.body.summary.blocked,1);
   const invalid=await f.request(`/jobs/${job.id}/review?status=ELIGIBLE`,{method:'GET'});
   assert.equal(invalid.status,400);assert.equal(f.db.updates,0);
+});
+
+test('supplier account endpoints require admin authorization before reading or writing credentials',async t=>{
+  const f=await fixture(t,{accounts:{account(){throw Error('No access allowed');},save(){throw Error('No access allowed');}}});
+  for(const role of [null,'CUSTOMER','EMPLOYEE'])for(const method of ['GET','POST']){
+    assert.equal((await f.request('/suppliers/BESTWAY/account',{method,role})).status,role?403:401);
+  }
+  assert.deepEqual(f.events,[]);
+});
+test('account update checks credentials and resumes the same interrupted job without losing its checkpoint',async t=>{
+  const original={...savedJob('INTERRUPTED'),supplier:'BESTWAY'};let saved=0;
+  const f=await fixture(t,{jobs:[original],accounts:{async save(key,body,job){assert.equal(key,'BESTWAY');assert.equal(job.id,original.id);saved++;}}});
+  const response=await f.request('/suppliers/BESTWAY/account',{body:{login:'fixture@example.test',password:'fixture',accountScope:'same'}});
+  assert.equal(response.status,202);assert.equal(saved,1);assert.equal(response.body.accountSaved,true);
+  assert.equal(response.body.job.id,original.id);assert.equal(response.body.job.status,'QUEUED');assert.deepEqual(f.db.jobs[0].checkpoint,original.checkpoint);
+  assert.equal(f.db.inserts,0);assert.doesNotMatch(JSON.stringify(response.body),/fixture@example|password/);
+});
+test('account save reports verification failure accurately and preserves interrupted results',async t=>{
+  const original={...savedJob('AUTH_REQUIRED'),supplier:'BESTWAY'};let saved=0;
+  const f=await fixture(t,{jobs:[original],accounts:{async save(){saved++;}},prepare:async()=>({available:false,code:'login_required',prerequisite:'Bestway sign-in was not completed.'})});
+  const response=await f.request('/suppliers/BESTWAY/account');assert.equal(response.status,409);assert.equal(saved,1);
+  assert.equal(response.body.accountSaved,true);assert.equal(response.body.recovery.category,'account');assert.deepEqual(f.db.jobs[0],original);
+});
+test('running and still-leased workers cannot have credentials replaced',async t=>{
+  for(const original of [{...savedJob('RUNNING'),supplier:'BESTWAY'},{...savedJob('INTERRUPTED'),supplier:'BESTWAY',leaseOwner:'worker',leaseUntil:new Date(Date.now()+60000)}]){
+    let saves=0;const f=await fixture(t,{jobs:[original],accounts:{async save(){saves++;}}});
+    assert.equal((await f.request('/suppliers/BESTWAY/account')).status,409);assert.equal(saves,0);assert.ok(!f.events.includes('prepare-bestway'));
+  }
+});
+test('new account queues collection only after verification, and setup diagnostics retain their error code',async t=>{
+  const f=await fixture(t,{accounts:{async save(){}}});
+  assert.equal((await f.request('/suppliers/COSTCUTTER/account')).status,202);assert.equal(f.db.inserts,1);
+  const broken=await fixture(t,{prepare:async()=>({available:false,code:'ADB_MISSING',prerequisite:'Android adb is missing on this worker.'})});
+  const response=await broken.request('/jobs',{body:{supplier:'DHAMECHA'}});assert.equal(response.body.recovery.code,'ADB_MISSING');assert.equal(response.body.recovery.category,'worker');
 });

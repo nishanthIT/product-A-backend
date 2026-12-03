@@ -2,6 +2,71 @@
 
 Implemented 14–15 November 2026 for **Dhamecha** and **bestway**. The admin route is `/supplier-scraping` in `fornt-end-save`. Existing supplier IDs, products, pack configurations, inventory and list relationships are retained. On 18 November the existing supplier-scraping schema migration was applied to the configured database for [ShopControl price synchronization](price-synchronization.md). That command was verified on one barcode across all five suppliers; the original native scraper jobs and a full-catalogue synchronization have not been run as part of that verification.
 
+## Account recovery and production diagnostics — 3 December 2026
+
+The supplied production screenshots show separate setup failures, not evidence
+that every supplier password is wrong. Dhamecha's old catch-all diagnostic
+covered missing adb, missing Python launcher/collector and Python import
+failures. It now reports the failed prerequisite individually with an error code
+and a server repair action. A missing Android login instead instructs the admin
+to sign in on the worker's Dhamecha app and select Croydon. This integration has
+no supported web credential-entry route for Dhamecha.
+
+Bestway's readiness and collection adapter previously read `BESTWAY_ACCOUNT_SCOPE`
+only from the API/worker process environment, even though the Python scraper
+loaded its own `.env`. The shared configuration loader now reads the scraper
+`.env`, deployment environment, then managed account overrides, consistently in
+readiness, login checks and actual collection. Empty deployment account fields
+no longer hide populated `.env` values. Worker startup bypasses stale readiness
+caches after an account correction.
+
+Admins can now use **Account details → Save and retry collection** on Bestway
+(email/password) and ActiveHub (username/password). The account label keeps
+supplier pricing identities separate; a missing label is prefilled from the
+retained job's checkpoint where available. An empty password field keeps the
+saved password. Replacing credentials invalidates the old saved browser session
+and verifies the submitted account. A failed verification reports **details
+saved, collection not restarted**, with instructions for login, consent,
+verification or missing dependencies. It does not falsely assert a wrong
+password when the supplier only reports an incomplete login.
+
+Saving resumes the same paused/interrupted/auth-required job after successful
+verification, or queues a new job when none is resumable. Existing results stay
+intact. Switching the login or account label is blocked until the old job is
+stopped; the existing scope guards remain in collection checkpoints. Running or
+still-leased jobs reject account updates. Database advisory session locks
+serialize updates and Start/Resume across API processes. No credentials or
+process stderr are returned in API responses or put in command-line arguments.
+
+Deployment requirements:
+
+- Deploy both the admin frontend and backend/worker changes. No database schema
+  migration is needed for this change. The existing supplier migrations still
+  apply to an installation that has never enabled this feature.
+- Mount the same persistent private `SUPPLIER_SCRAPE_DATA_DIR` for API and worker,
+  under the same restricted service identity. Managed settings are stored in
+  `accounts/BESTWAY.json` and `accounts/COSTCUTTER.json` (0600 files, 0700 account
+  directory, atomic writes). They override older environment passwords and must
+  remain private and outside version control. The API never returns saved
+  passwords, and the frontend does not persist them in browser storage.
+- The API's existing preparation flow and the worker must have access to the
+  supplier runtimes and saved sessions. Where directory layouts differ, set
+  `BESTWAY_SCRAPER_DIR`, `COSTCUTTER_SCRAPER_DIR` and `DHAMECHA_SCRAPER_DIR` to their
+  installed scraper roots on both processes. These are trusted deployment
+  settings; the account form cannot change executable paths.
+- Dhamecha still needs executable `.android-sdk/platform-tools/adb` and
+  `scripts/golem-env`, readable `barcode_lookup.py`, working `frida` and
+  `golem.frida_bridge` imports, and the existing authenticated Android device.
+  A password update cannot install these production dependencies.
+- These changes have not been deployed to production, and no supplier login,
+  scrape, credential update or price synchronization was performed against live
+  accounts during this task. Tests use temporary configuration and synthetic
+  API/browser fixtures. A production operator must deploy the changes and repair
+  whichever exact runtime prerequisite the updated diagnostic reports.
+
+Validation and browser screenshots are recorded in
+[`evidence/supplier-account-recovery-2026-12-03/validation.json`](evidence/supplier-account-recovery-2026-12-03/validation.json).
+
 ## Automatic ActiveHub import and row corrections — 21–22 November 2026
 
 The synchronization failure was reproduced in a rolled-back real-database probe: the legacy `ProductAtShop_offerPriceSource_supported` check allowed only `DHAMECHA_CURRENT`, rejecting the shared `SUPPLIER_SYNC_CURRENT` projection. Additive migration `20261121090000_supplier_catalogue_sync` expands this check without changing existing prices, and adds correction audit/version fields and single-row synchronization selection. Apply it with `npm run supplier-scraping:migrate -- --catalogue-sync --apply` after the two earlier supplier migrations.
@@ -88,7 +153,7 @@ The outbox invalidates shop-product/filter and affected list-detail caches. The 
 The API and worker must use the same database and persistent scraper directory/filesystem. Keep the existing supplier folders installed alongside `product-A-backend`. The migration does not change prices. The worker collects staged results and processes already confirmed synchronization jobs, pending cache events and verified promotion expiries.
 
 1. Configure the usual backend `DATABASE_URL`. On the worker, install the existing supplier Python/browser dependencies. Bestway's existing packages are for Python 3.13; the local generic Python link pointed at another version. A local `.venv/bin/python313` link was added, and the adapter prefers it. `BESTWAY_PYTHON` can specify the interpreter on another host.
-2. Set **`BESTWAY_ACCOUNT_SCOPE`** to an immutable nonsecret label identifying the actual login, for example `bestway-primary-account`. Change this label if the login changes. The job saves it, prevents resume under a different label, and includes it in published pricing context. Keep login/session credentials in the existing private configuration, never the dashboard. The label is a configured identity assertion; the adapter does not independently prove which human account owns an opaque session.
+2. Set **`BESTWAY_ACCOUNT_SCOPE`** to an immutable nonsecret label identifying the actual login, for example `bestway-primary-account`. Change this label if the login changes. The job saves it, prevents resume under a different label, and includes it in published pricing context. Login updates may now be entered through the admin-only Account details flow described above; saved secrets remain in private server configuration and are never returned to the dashboard. The label is a configured identity assertion; the adapter does not independently prove which human account owns an opaque session.
 3. For Dhamecha, retain the authenticated Android app and Golem environment at Croydon (depot 4). `DHAMECHA_DEVICE_SERIAL` defaults to `emulator-5554`; `DHAMECHA_AVD` defaults to the existing `golem_dhamecha-analysis`. Start boots that saved AVD when needed, preserving userdata rather than rewinding snapshots. A desktop window opens when a display is available; set `DHAMECHA_EMULATOR_HEADLESS=true` for a headless worker. An external device must already be connected. Login and location renewal happen in the existing supplier environment. Per-job inputs use validated barcodes from existing supplier relationships; the old mixed-text `barcode.txt` is not reused.
 4. Optionally set `SUPPLIER_SCRAPE_DATA_DIR` to a persistent private directory. Default: `product-A-backend/.private-supplier-scrapes` (ignored by Git). Keep checkpoint files and original barcode manifests across worker restarts.
 5. Review/apply the additive migration in the intended environment, then generate the Prisma client. During local development, `npm run dev` starts the worker automatically. Explicit `SUPPLIER_SCRAPING_WORKER_ENABLED=false` disables supervision. Production requires either `SUPPLIER_SCRAPING_WORKER_ENABLED=true` on the API or a separately supervised worker:

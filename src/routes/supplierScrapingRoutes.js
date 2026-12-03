@@ -9,15 +9,22 @@ import { prepareBestwayRuntime } from '../services/supplierScraping/bestwayRunti
 import { prepareActivehubRuntime } from '../services/supplierScraping/activehubRuntime.js';
 import {recordDetail,editRecord,synchronizeRecord,publicReview} from '../services/supplierScraping/recordEditing.js';
 
-export function createSupplierScrapingRouter({ getDatabase=database, check=preflight, prepareDhamecha=prepareDhamechaRuntime, prepareBestway=prepareBestwayRuntime, prepareActivehub=prepareActivehubRuntime }={}) {
+import { supplierAccounts } from '../services/supplierScraping/accountConfig.js';
+import { supplierRecovery } from '../services/supplierScraping/recovery.js';
+import { withSupplierSession } from '../services/supplierScraping/sessionLock.js';
+
+export function createSupplierScrapingRouter({ getDatabase=database, check=preflight, prepareDhamecha=prepareDhamechaRuntime, prepareBestway=prepareBestwayRuntime, prepareActivehub=prepareActivehubRuntime, accounts=supplierAccounts, exclusive=withSupplierSession }={}) {
 const router = express.Router();
+const unavailable = (key,ready) => Object.assign(failure(ready.prerequisite || 'Supplier prerequisites are unavailable.'), { recovery: supplierRecovery(key,ready) });
+const activeJob = async (db,key) => (await db.query(`SELECT id,status FROM "SupplierScrapeJob" WHERE supplier=$1 AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','PAUSED','STOP_REQUESTED','AUTH_REQUIRED','INTERRUPTED','SYNCING') LIMIT 1`,[key])).rows[0];
 const prepare = key => ({ DHAMECHA: prepareDhamecha, BESTWAY: prepareBestway, COSTCUTTER: prepareActivehub })[key]();
+router.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
 router.use(isAdmin); // Parent admin router authenticates every request.
 const wrap = handler => async (req,res) => {
   try { await handler(req,res,getDatabase()); }
   catch(error) {
     const status = error.status || (error.code === '23505' ? 409 : 503);
-    res.status(status).json({ error: error.status ? error.message : error.code === '23505' ? 'This supplier already has an active job.' : 'Supplier scraping is unavailable. Check the database migration and worker connection.' });
+    res.status(status).json({ ...(error.recovery?{recovery:error.recovery}:{}), ...(error.accountSaved?{accountSaved:true}:{}), error: error.status ? error.message : error.code === '23505' ? 'This supplier already has an active job.' : 'Supplier scraping is unavailable. Check the database migration and worker connection.' });
   }
 };
 const pageNumber = (v, fallback, max) => Math.min(max, Math.max(1, Number.parseInt(v,10) || fallback));
@@ -27,7 +34,7 @@ router.get('/suppliers', wrap(async (_req,res,db) => {
     const ready = await check(key);
     const latestJob = (await db.query('SELECT * FROM "SupplierScrapeJob" WHERE supplier=$1 ORDER BY "createdAt" DESC LIMIT 1',[key])).rows[0];
     const last = (await db.query(`SELECT "completedAt" FROM "SupplierScrapeJob" WHERE supplier=$1 AND (status='COMPLETED' OR (status='SYNCED' AND progress->>'percent'='100')) ORDER BY "completedAt" DESC LIMIT 1`,[key])).rows[0];
-    result.push({ ...supplier,shopId:supplier.id,available:ready.available,prerequisite:ready.prerequisite,latestJob:publicJob(latestJob),lastSuccessfulScrape:last?.completedAt ?? null });
+    result.push({ ...supplier,shopId:supplier.id,available:ready.available,prerequisite:ready.prerequisite,recovery:supplierRecovery(key,ready),latestJob:publicJob(latestJob),lastSuccessfulScrape:last?.completedAt ?? null });
   }
   res.json({suppliers:result});
 }));
@@ -37,22 +44,61 @@ router.get('/jobs', wrap(async (req,res,db) => {
   const jobs = (await db.query('SELECT * FROM "SupplierScrapeJob" WHERE supplier=$1 ORDER BY "createdAt" DESC LIMIT 20',[key])).rows;
   res.json({jobs:jobs.map(publicJob)});
 }));
-router.post('/jobs', wrap(async (req,res,db) => {
-  const key = req.body.supplier;
-  if (!suppliers[key]) throw failure('Choose a supported supplier.',400);
+const startJob = async (db,key,userId) => {
   // Check before touching a supplier session: a second Start must never
   // interrupt the scraper attached to the existing job.
-  const existing=(await db.query(`SELECT id,status FROM "SupplierScrapeJob" WHERE supplier=$1 AND status IN ('QUEUED','RUNNING','PAUSE_REQUESTED','PAUSED','STOP_REQUESTED','AUTH_REQUIRED','INTERRUPTED','SYNCING') LIMIT 1`,[key])).rows[0];
+  const existing=await activeJob(db,key);
   if(existing)throw failure('This supplier already has an active job. Use Resume or Stop before starting another scrape.');
   const ready = await prepare(key);
-  if (!ready.available) throw failure(ready.prerequisite || 'Supplier scraper prerequisites are unavailable.');
+  if (!ready.available) throw unavailable(key,ready);
   const job = await transaction(db,async tx => {
     const shop = (await tx.query('SELECT id,"shopType" FROM "Shop" WHERE id=$1',[suppliers[key].id])).rows[0];
     if (shop?.shopType !== 'WHOLESALE') throw failure('Existing supplier relationship could not be verified.');
-    const result = (await tx.query(`INSERT INTO "SupplierScrapeJob" (id,supplier,"shopId",status,"createdBy") VALUES ($1,$2,$3,'QUEUED',$4) RETURNING *`,[randomUUID(),key,shop.id,req.user.id])).rows[0];
+    const result = (await tx.query(`INSERT INTO "SupplierScrapeJob" (id,supplier,"shopId",status,"createdBy") VALUES ($1,$2,$3,'QUEUED',$4) RETURNING *`,[randomUUID(),key,shop.id,userId])).rows[0];
     await log(tx,result.id,'Scrape queued. Results require admin review before synchronization.'); return result;
   });
+  return job;
+};
+const resumeJob = async (db,id) => {
+  const before=await getJob(db,id);
+  commandTransition(before.status,'resume');
+  const ready=await prepare(before.supplier);
+  if(!ready.available)throw unavailable(before.supplier,ready);
+  return transaction(db,async tx=>{
+    const current=await getJob(tx,id,true);
+    const status=commandTransition(current.status,'resume');
+    const job=(await tx.query('UPDATE "SupplierScrapeJob" SET status=$2,command=$3,"updatedAt"=now() WHERE id=$1 RETURNING *',[id,status,'resume'])).rows[0];
+    await log(tx,id,'Resume requested.');
+    return job;
+  });
+};
+router.post('/jobs', wrap(async (req,res,db) => {
+  const key=req.body.supplier;
+  if(!Object.hasOwn(suppliers,key))throw failure('Choose a supported supplier.',400);
+  const job=await exclusive(db,key,()=>startJob(db,key,req.user.id));
   res.status(202).json({job:publicJob(job)});
+}));
+router.get('/suppliers/:key/account',wrap(async(req,res,db)=>{
+  const key=req.params.key;
+  if(!['BESTWAY','COSTCUTTER'].includes(key))throw failure('This supplier requires sign-in on its Android device.',400);
+  const job=await activeJob(db,key);
+  res.json({account:await accounts.account(key,job)});
+}));
+router.post('/suppliers/:key/account',wrap(async(req,res,db)=>{
+  const key=req.params.key;
+  if(!['BESTWAY','COSTCUTTER'].includes(key))throw failure('This supplier requires sign-in on its Android device.',400);
+  const job=await exclusive(db,key,async()=>{
+    const existing=await activeJob(db,key);
+    if(existing && !['PAUSED','INTERRUPTED','AUTH_REQUIRED'].includes(existing.status))throw failure('Pause this supplier and wait for its worker to stop before updating account details.');
+    if(existing){
+      const current=await getJob(db,existing.id);
+      if(current.leaseOwner && new Date(current.leaseUntil).getTime()>Date.now())throw failure('The supplier worker is still saving its checkpoint. Wait for it to finish before updating the account.');
+    }
+    await accounts.save(key,req.body,existing);
+    try { return existing ? await resumeJob(db,existing.id) : await startJob(db,key,req.user.id); }
+    catch(error){error.accountSaved=true;throw error;}
+  });
+  res.status(202).json({accountSaved:true,job:publicJob(job)});
 }));
 router.get('/jobs/:id', wrap(async (req,res,db) => {
   const job = await getJob(db,req.params.id);
@@ -64,9 +110,8 @@ router.get('/jobs/:id', wrap(async (req,res,db) => {
 for (const command of ['pause','resume','stop']) router.post(`/jobs/:id/${command}`,wrap(async (req,res,db) => {
   if(command==='resume'){
     const before=await getJob(db,req.params.id);
-    commandTransition(before.status,command);
-    const ready=await prepare(before.supplier);
-    if(!ready.available)throw failure(ready.prerequisite || 'The supplier is not ready to resume.');
+    const job=await exclusive(db,before.supplier,()=>resumeJob(db,before.id));
+    return res.json({job:publicJob(job)});
   }
   const job = await transaction(db,async tx => {
     const before = await getJob(tx,req.params.id,true);

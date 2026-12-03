@@ -1,12 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
-const workspace = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+import { supplierDirectory } from './accountConfig.js';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const result = (available, code, prerequisite) => ({ available, code, prerequisite });
 const sessionProbe = `import asyncio,json,logging,subprocess,sys
@@ -48,7 +47,7 @@ except Exception:
 // No client-supplied command or path is accepted by the preparation endpoint.
 export function createDhamechaRuntime({
   environment = process.env,
-  root = path.join(workspace, 'scraped_data/Dhamecha/Golem'),
+  root = supplierDirectory('DHAMECHA', environment),
   run = execute,
   launch = spawn,
   files = fs,
@@ -71,15 +70,20 @@ export function createDhamechaRuntime({
     if (!/^[A-Za-z0-9_.:-]+$/.test(serial())) {
       return result(false, 'INVALID_DEVICE_CONFIG', 'The worker Android device serial is invalid.');
     }
+    for (const [file, mode, code, message] of [
+      [adb, constants.X_OK, 'ADB_MISSING', 'Dhamecha cannot find or execute Android adb on this worker. Install the Android platform tools in the configured Dhamecha scraper directory and check execute permissions.'],
+      [path.join(root, 'scripts/golem-env'), constants.X_OK, 'PYTHON_LAUNCHER_MISSING', 'Dhamecha cannot find or execute scripts/golem-env on this worker. Deploy the Dhamecha scraper and its Python environment, or correct DHAMECHA_SCRAPER_DIR.'],
+      [path.join(root, 'barcode_lookup.py'), constants.R_OK, 'COLLECTOR_MISSING', 'The Dhamecha barcode collector is missing or unreadable on this worker. Deploy barcode_lookup.py in the configured scraper directory.'],
+    ]) {
+      try { await files.access(file, mode); }
+      catch { return result(false, code, message); }
+    }
     try {
-      await files.access(adb, constants.X_OK);
-      await files.access(path.join(root, 'scripts/golem-env'), constants.X_OK);
-      await files.access(path.join(root, 'barcode_lookup.py'), constants.R_OK);
       await command(path.join(root, 'scripts/golem-env'), ['-c', 'import frida; from golem.frida_bridge import FridaBridge'], { timeout: 15000 });
       dependenciesReady = true;
       return null;
     } catch {
-      return result(false, 'DEPENDENCIES_MISSING', 'The Dhamecha scraper Python environment or Android tools need repair on this worker.');
+      return result(false, 'DEPENDENCIES_MISSING', 'Dhamecha’s Python environment cannot import frida or golem.frida_bridge. Repair the scraper Python environment on this worker, then retry. This is not an account-password error.');
     }
   }
 

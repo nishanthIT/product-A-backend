@@ -14,7 +14,7 @@
     "test:price-sync:integration": "node --test tests/priceSyncStore.integration.mjs",
     "supplier-scraping:worker": "node scripts/supplierScrapeWorker.js",
     "supplier-scraping:migrate": "node scripts/migrateSupplierScraping.js",
-    "test:supplier-scraping": "node --test tests/supplierScraping.unit.test.js tests/supplierScraping.adapters.test.js tests/dhamechaRuntime.test.js tests/bestwayRuntime.test.js tests/supplierScraping.supervisor.test.js tests/supplierScraping.routes.test.js tests/supplierScraping.connection.test.js tests/activehubRuntime.test.js tests/activehubAdapter.test.js",
+    "test:supplier-scraping": "node --test tests/supplierAccounts.test.js tests/supplierSessionLock.test.js tests/supplierScraping.unit.test.js tests/supplierScraping.adapters.test.js tests/dhamechaRuntime.test.js tests/bestwayRuntime.test.js tests/supplierScraping.supervisor.test.js tests/supplierScraping.routes.test.js tests/supplierScraping.connection.test.js tests/activehubRuntime.test.js tests/activehubAdapter.test.js",
     "dev": "node server.js",
     "check:mail": "node scripts/checkMail.js",
     "test": "node --test --test-concurrency=1 \"tests/*.test.js\"",

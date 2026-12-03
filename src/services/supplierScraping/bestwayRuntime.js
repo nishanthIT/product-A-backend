@@ -1,29 +1,32 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
-const root=path.join(workspace,'scraped_data/bestway');
+import { supplierAccounts, supplierDirectory } from './accountConfig.js';
+const root=supplierDirectory('BESTWAY');
 const execute=promisify(execFile);
 const result=(available,code,prerequisite)=>({available,code,prerequisite});
 const messages={
-  login_required:'Bestway login needs attention. Refresh the saved Bestway session or update its private login configuration, then retry Start.',
+  login_required:'Bestway did not accept or complete sign-in. Check the Bestway email and password in Account details. If they are correct, complete any verification or consent in the worker browser.',
   blocked:'Bestway refused this request or is limiting access. Wait before retrying Start.',
   fetch_failed:'Bestway could not be reached. Retry Start when the connection is available.',
   already_running:'Another Bestway scraper is using the saved login. Wait for it to finish before retrying Start.',
   pricing_context_changed:'Bestway depot or fulfilment changed. Verify the account selection before retrying.',
 };
 
-export function createBestwayRuntime({environment=process.env,directory=root,files=fs,run=execute,now=Date.now}={}) {
+export function createBestwayRuntime({environment=process.env,directory=root,files=fs,run=execute,now=Date.now,accounts=supplierAccounts}={}) {
   let cached,preparing;
   const exists=async file=>files.access(file).then(()=>true,()=>false);
   const python=async()=>environment.BESTWAY_PYTHON||path.join(directory,await exists(path.join(directory,'.venv/bin/python313'))?'.venv/bin/python313':'.venv/bin/python');
   const remember=value=>{cached={until:now()+30000,value};return value;};
-  const command=(file,args,options={})=>run(file,args,{cwd:directory,env:{...environment},timeout:15000,maxBuffer:1024*1024,...options});
+  const config=()=>accounts.load('BESTWAY',{environment,directory,files});
+  const command=async(file,args,options={})=>run(file,args,{cwd:directory,env:await config(),timeout:15000,maxBuffer:1024*1024,...options});
   async function inspect() {
-    if(!environment.BESTWAY_ACCOUNT_SCOPE?.trim())return result(false,'ACCOUNT_SCOPE_REQUIRED','Configure the stable Bestway account label on the worker before starting.');
+    let settings;
+    try { settings=await config(); }
+    catch { return result(false,'CONFIGURATION_UNREADABLE','Bestway account settings cannot be read. Ask the server administrator to check the scraper configuration and private account-storage permissions.'); }
+    if(!settings.BESTWAY_ACCOUNT_SCOPE?.trim())return result(false,'ACCOUNT_SCOPE_REQUIRED','Bestway is missing its account label. Open Account details and set the label for this supplier login; use the saved job’s label when resuming.');
     try {
       const {stdout}=await command(await python(),['-c',`import json,os
 from pathlib import Path
@@ -35,7 +38,7 @@ with sync_playwright() as p:
  print(json.dumps({'browser':Path(p.chromium.executable_path).is_file(),'credentials':bool(os.getenv('BESTWAY_EMAIL') and os.getenv('BESTWAY_PASSWORD'))}))`]);
       const config=JSON.parse(stdout.trim());
       if(!config.browser)return result(false,'BROWSER_MISSING','Install Chromium in the existing Bestway scraper environment, then retry Start.');
-      if(!config.credentials&&!await exists(path.join(directory,'.bestway_private/session.json')))return result(false,'LOGIN_CONFIGURATION_REQUIRED','Configure Bestway login privately on the worker or save an authenticated session, then retry Start.');
+      if(!(settings.BESTWAY_EMAIL&&settings.BESTWAY_PASSWORD)&&!config.credentials&&!await exists(path.join(directory,'.bestway_private/session.json')))return result(false,'LOGIN_CONFIGURATION_REQUIRED','Bestway has no saved login. Enter your Bestway email address and password in Account details, then save and retry.');
       return result(true,'RUNTIME_READY','Start verifies Bestway login and account prices before collecting products.');
     }catch{return result(false,'DEPENDENCIES_MISSING','The Bestway Python or browser dependencies need repair on the worker.');}
   }

@@ -124,3 +124,9 @@ test('missing installed app is not replaced', async () => {
   assert.equal((await f.runtime.prepare()).code, 'APP_NOT_INSTALLED');
   assert.ok(!f.calls.some(c => c.args.includes('install')));
 });
+
+test('missing Dhamecha tools report the exact repair instead of suggesting password changes',async()=>{
+  for(const [missing,code] of [['/adb','ADB_MISSING'],['/scripts/golem-env','PYTHON_LAUNCHER_MISSING'],['/barcode_lookup.py','COLLECTOR_MISSING']]){
+    const f=fixture({missing});const ready=await f.runtime.prepare();assert.equal(ready.code,code);assert.equal(f.launches.length,0);assert.equal(ready.available,false);
+  }
+});

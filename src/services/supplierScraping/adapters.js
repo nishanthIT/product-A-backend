@@ -1,23 +1,22 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { bestwayBarcode, bestwayIdentity, money } from '../../../scripts/lib/supplierPricePlan.js';
 import { gtin } from '../productBarcodes.js';
 import { digest, failure } from './core.js';
 import { checkDhamechaRuntime } from './dhamechaRuntime.js';
 import { bestwayPython, checkBestwayRuntime } from './bestwayRuntime.js';
 import { activehubPreflight, buildActivehubCommand, loadActivehubRecords, readActivehubProgress } from './activehubAdapter.js';
-const workspace=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
-const bestway=path.join(workspace,'scraped_data/bestway');
-const dhamecha=path.join(workspace,'scraped_data/Dhamecha/Golem');
+import { supplierAccounts, supplierDirectory } from './accountConfig.js';
+const bestway=supplierDirectory('BESTWAY');
+const dhamecha=supplierDirectory('DHAMECHA');
 const exists=async p=>fs.access(p).then(()=>true,()=>false);
 const json=async p=>{try{return JSON.parse(await fs.readFile(p,'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
 const size=value=>String(value||'').toLowerCase().replace(/\s/g,'').replaceAll('×','x');
-export async function preflight(supplier) {
-  if(supplier==='DHAMECHA')return checkDhamechaRuntime();
-  if(supplier==='BESTWAY')return checkBestwayRuntime();
-  if(supplier==='COSTCUTTER')return activehubPreflight();
+export async function preflight(supplier,options) {
+  if(supplier==='DHAMECHA')return checkDhamechaRuntime(options);
+  if(supplier==='BESTWAY')return checkBestwayRuntime(options);
+  if(supplier==='COSTCUTTER')return activehubPreflight(options);
   throw failure('Unsupported supplier.',400);
 }
 
@@ -25,14 +24,15 @@ export async function buildCommand(supplier,{jobDir,resume=false,barcodes=[]}) {
   await fs.mkdir(jobDir,{recursive:true,mode:0o700});
   if(supplier==='COSTCUTTER')return buildActivehubCommand({jobDir,resume});
   if(supplier==='BESTWAY'){
-    const identity=process.env.BESTWAY_ACCOUNT_SCOPE;
+    const config=await supplierAccounts.load('BESTWAY');
+    const identity=config.BESTWAY_ACCOUNT_SCOPE;
     if(!identity)throw failure('Set BESTWAY_ACCOUNT_SCOPE to a stable nonsecret label for the worker login before starting a managed scrape.');
     const contextPath=path.join(jobDir,'account-context.json');
     const old=await json(contextPath);
     if(old&&old.accountScope!==identity)throw failure('The supplier account scope changed. Start a new reviewed job for that account.');
     if(!old)await fs.writeFile(contextPath,JSON.stringify({accountScope:identity}),{mode:0o600,flag:'wx'});
     const checkpoint=path.join(jobDir,'products.checkpoint.json');
-    return {command:await bestwayPython(),args:['-u',path.join(bestway,'bestway_scraper.py'),'--all-categories','--limit','0','--max-pages','0','--output',path.join(jobDir,'products.json'),...(resume&&await exists(checkpoint)?['--resume',checkpoint]:[])],cwd:bestway};
+    return {command:await bestwayPython(),args:['-u',path.join(bestway,'bestway_scraper.py'),'--all-categories','--limit','0','--max-pages','0','--output',path.join(jobDir,'products.json'),...(resume&&await exists(checkpoint)?['--resume',checkpoint]:[])],cwd:bestway,env:config};
   }
   if(supplier!=='DHAMECHA')throw failure('Unsupported supplier.',400);
   const input=path.join(jobDir,'barcodes.txt');

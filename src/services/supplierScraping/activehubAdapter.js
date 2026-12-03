@@ -5,14 +5,15 @@ import { money, stableJson } from '../../../scripts/lib/supplierPricePlan.js';
 import { packageSize } from '../../../scripts/lib/productMasterPlan.js';
 import { gtin } from '../productBarcodes.js';
 import { activehubDirectory, activehubNode, checkActivehubRuntime } from './activehubRuntime.js';
+import { supplierAccounts } from './accountConfig.js';
 const digest=value=>createHash('sha256').update(stableJson(value)).digest('hex');
 const read=async file=>{try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(error){if(error.code==='ENOENT')return null;throw error;}};
 const date=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toISOString():null;
-export const activehubPreflight=()=>checkActivehubRuntime();
+export const activehubPreflight=options=>checkActivehubRuntime(options);
 export async function buildActivehubCommand({jobDir,resume=false}) {
   await fs.mkdir(jobDir,{recursive:true,mode:0o700});
   const checkpoint=await read(path.join(jobDir,'catalogue.checkpoint.json'));
-  return {command:activehubNode(),args:[path.join(activehubDirectory,'scripts/costcutter_catalogue.cjs'),'--output-dir',jobDir,...(resume&&checkpoint?['--resume']:[])],cwd:activehubDirectory};
+  return {command:activehubNode(),args:[path.join(activehubDirectory,'scripts/costcutter_catalogue.cjs'),'--output-dir',jobDir,...(resume&&checkpoint?['--resume']:[])],cwd:activehubDirectory,env:await supplierAccounts.load('COSTCUTTER')};
 }
 export function normalizeActivehub(raw,context={},index=0) {
   const source=raw.source_fields||{},display=typeof source.unitSize==='string'?source.unitSize.match(/^([1-9]\d*)\s*[x×]\s*(.+)$/i):null;
